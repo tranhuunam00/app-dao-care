@@ -207,6 +207,7 @@ export default function Booking({ setActiveTab, patient }) {
       branchId: selectedBranchId,
       doctorId: (selectedDoctorId && selectedDoctorId !== 'any') ? selectedDoctorId : undefined,
       serviceId: selectedServiceId || undefined,
+      specialtyId: selectedSpecialtyId || undefined,
       appointmentDate: date,
       startTime: time,
       endTime: endTime,
