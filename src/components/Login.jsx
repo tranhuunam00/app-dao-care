@@ -8,7 +8,7 @@ const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
   '506643667310-r9u7425ui324en7kh17sskspj5e55kte.apps.googleusercontent.com';
 
-export default function Login({ onLoginSuccess }) {
+export default function Login({ onLoginSuccess, onGuestBooking }) {
   const [isRegistering, setIsRegistering] = useState(false);
   const [email, setEmail] = useState('admin@hisdaocare.com');
   const [password, setPassword] = useState('Admin@HIS2026!');
@@ -242,6 +242,32 @@ export default function Login({ onLoginSuccess }) {
               <span>Chưa có hồ sơ? </span>
               <button type="button" className="toggle-link-btn" onClick={() => setIsRegistering(true)} disabled={loading}>
                 Đăng ký hồ sơ ngay
+              </button>
+            </div>
+
+            <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary w-full"
+                onClick={onGuestBooking}
+                disabled={loading}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  backgroundColor: '#edf2f7',
+                  color: '#4a5568',
+                  border: '1px solid #cbd5e0',
+                  borderRadius: '8px',
+                  padding: '10px 16px',
+                  fontSize: '14px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.2s',
+                }}
+              >
+                <span>Đặt lịch nhanh không cần đăng nhập</span>
               </button>
             </div>
           </form>

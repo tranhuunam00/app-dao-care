@@ -51,3 +51,4 @@
 - Prefer accessible native controls for forms, dates, segmented filters, tabs, and dialogs.
 - Store only harmless demo state in localStorage while the backend patient auth flow is not implemented.
 - Write compact, readable CSS with clear responsive breakpoints.
+- **Date Format Standard:** Mặc định lưu trữ, xử lý và hiển thị ngày tháng năm sinh (hoặc các trường liên quan đến ngày tháng) theo định dạng `dd/mm/yyyy` ở phía Frontend.

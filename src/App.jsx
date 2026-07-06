@@ -24,6 +24,8 @@ function App() {
     return null;
   });
 
+  const [isGuest, setIsGuest] = useState(false);
+
   // Set up unauthorized callback to handle session expiration cleanly
   useEffect(() => {
     apiService.registerOnUnauthorized(() => {
@@ -79,8 +81,39 @@ function App() {
     setActiveTab('dashboard');
   };
 
+  if (isGuest) {
+    return (
+      <div className="guest-layout-wrapper" style={{ padding: '20px', minHeight: '100vh', backgroundColor: '#f7fafc' }}>
+        <div style={{ maxWidth: '800px', margin: '0 auto', backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '15px' }}>
+            <h2 style={{ margin: 0, color: '#2d3748', fontSize: '20px', fontWeight: 600 }}>Đặt Lịch Hẹn Khám Nhanh</h2>
+            <button 
+              type="button" 
+              onClick={() => setIsGuest(false)}
+              style={{
+                backgroundColor: '#edf2f7',
+                color: '#4a5568',
+                border: 'none',
+                padding: '8px 16px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontWeight: '500',
+                transition: 'background-color 0.2s'
+              }}
+              onMouseOver={(e) => e.target.style.backgroundColor = '#e2e8f0'}
+              onMouseOut={(e) => e.target.style.backgroundColor = '#edf2f7'}
+            >
+              Quay lại Đăng nhập
+            </button>
+          </div>
+          <Booking setActiveTab={() => setIsGuest(false)} patient={null} />
+        </div>
+      </div>
+    );
+  }
+
   if (!token) {
-    return <Login onLoginSuccess={handleLoginSuccess} />;
+    return <Login onLoginSuccess={handleLoginSuccess} onGuestBooking={() => setIsGuest(true)} />;
   }
 
   if (!patient) {
