@@ -8,10 +8,8 @@ export default function Health({ patient }) {
   const [visitsData, setVisitsData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   
-  const [meds, setMeds] = useState([
-    { id: 1, name: 'Lipitor 20mg', purpose: 'Thuốc điều trị mỡ máu', dose: '1 viên - Uống sau ăn tối', taken: false },
-    { id: 2, name: 'Concor 5mg', purpose: 'Thuốc điều hòa huyết áp', dose: '1/2 viên - Uống lúc 08:00 sáng', taken: true }
-  ]);
+  // Chưa có module kê đơn: không hiển thị thuốc mẫu
+  const [meds, setMeds] = useState([]);
 
   const [metricsInfo, setMetricsInfo] = useState({
     'huyết áp': { value: '--', unit: 'mmHg', date: 'Chưa có', status: 'Chưa có dữ liệu' },
@@ -31,9 +29,12 @@ export default function Health({ patient }) {
           
           let weightVal = latest.weight || '--';
           let bmiStatus = 'Chưa có dữ liệu';
-          if (latest.weight) {
-            const bmi = (latest.weight / (1.74 * 1.74)).toFixed(1);
-            bmiStatus = `BMI: ${bmi} - Cân đối`;
+          if (latest.weight && latest.height) {
+            const heightM = latest.height / 100;
+            const bmi = (latest.weight / (heightM * heightM)).toFixed(1);
+            bmiStatus = `BMI: ${bmi}`;
+          } else if (latest.weight) {
+            bmiStatus = 'Đã đo';
           }
 
           setMetricsInfo({
@@ -41,13 +42,13 @@ export default function Health({ patient }) {
               value: latest.bloodPressure || '--', 
               unit: 'mmHg', 
               date: new Date(latest.createdAt).toLocaleDateString('vi-VN'), 
-              status: latest.bloodPressure ? 'Bình thường' : 'Chưa có dữ liệu'
+              status: latest.bloodPressure ? 'Đã đo' : 'Chưa có dữ liệu'
             },
             'nhịp tim': { 
               value: latest.pulse?.toString() || '--', 
               unit: 'bpm', 
               date: new Date(latest.createdAt).toLocaleDateString('vi-VN'), 
-              status: latest.pulse ? 'Khỏe mạnh' : 'Chưa có dữ liệu'
+              status: latest.pulse ? 'Đã đo' : 'Chưa có dữ liệu'
             },
             'cân nặng': { 
               value: weightVal.toString(), 
@@ -86,17 +87,14 @@ export default function Health({ patient }) {
 
   // Helper to parse systolic/diastolic blood pressure strings
   const getBpCoordinates = () => {
-    if (visitsData.length === 0) {
-      // Fallback default coordinates
-      return {
-        systolicPoints: [[60, 60], [130, 55], [200, 62], [270, 58], [340, 50], [410, 52], [470, 60]],
-        diastolicPoints: [[60, 100], [130, 96], [200, 102], [270, 98], [340, 90], [410, 94], [470, 100]],
-        dates: ['19/06', '20/06', '21/06', '22/06', '23/06', '24/06', 'Hôm nay']
-      };
+    // Chỉ vẽ các lượt khám có đo huyết áp thật (không dùng số liệu mẫu)
+    const measured = visitsData.filter(v => /^\d+\/\d+$/.test((v.bloodPressure || '').trim()));
+    if (measured.length === 0) {
+      return { systolicPoints: [], diastolicPoints: [], dates: [] };
     }
 
     // Take up to 7 visits (in reverse order to show cronological left-to-right)
-    const recentVisits = [...visitsData].slice(0, 7).reverse();
+    const recentVisits = [...measured].slice(0, 7).reverse();
     const dates = [];
     const systolicPoints = [];
     const diastolicPoints = [];
@@ -108,9 +106,7 @@ export default function Health({ patient }) {
       const dateLabel = new Date(v.createdAt).toLocaleDateString('vi-VN', { month: '2-digit', day: '2-digit' });
       dates.push(dateLabel);
 
-      const bp = v.bloodPressure || '120/80';
-      const sys = parseInt(bp.split('/')[0]) || 120;
-      const dia = parseInt(bp.split('/')[1]) || 80;
+      const [sys, dia] = v.bloodPressure.trim().split('/').map(n => parseInt(n, 10));
 
       // Map BP values to SVG Y coordinate (height 150)
       // Y = 130 - (Value - 60) * (110 / 80)
@@ -257,6 +253,9 @@ export default function Health({ patient }) {
           Lịch uống thuốc hôm nay
         </h3>
         <div className="meds-list-wrapper">
+          {meds.length === 0 && (
+            <p className="light-text">Chưa có đơn thuốc từ bác sĩ.</p>
+          )}
           {meds.map(med => (
             <div key={med.id} className="med-reminder-row flex-between">
               <div className="med-row-left flex-align gap-3">

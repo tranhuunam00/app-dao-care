@@ -82,7 +82,7 @@ export default function Records({ patient }) {
             >
               <div className="visit-item-header flex-between">
                 <div>
-                  <span className="visit-code-tag">MÃ LƯỢT KHÁM: #{visit.visitCode || 'VIS-MOCK'}</span>
+                  <span className="visit-code-tag">MÃ LƯỢT KHÁM: #{visit.visitCode || '--'}</span>
                   <h3 className="visit-item-title">{visit.reason || 'Khám bệnh định kỳ'}</h3>
                   <span className="visit-branch">{visit.branch?.name || 'Chi nhánh DAO CARE Hà Nội'}</span>
                 </div>
@@ -94,12 +94,12 @@ export default function Records({ patient }) {
               <div className="visit-quick-details-grid">
                 <div className="quick-detail">
                   <span className="detail-label">Bác sĩ thực hiện</span>
-                  <span className="detail-value">{visit.currentDoctor?.fullName || 'BS. Trần Hữu Nam'}</span>
+                  <span className="detail-value">{visit.currentDoctor?.fullName || 'Chưa phân công'}</span>
                 </div>
                 <div className="quick-detail">
                   <span className="detail-label">Huyết áp / Nhịp tim</span>
                   <span className="detail-value text-ellipsis">
-                    {visit.bloodPressure || '120/80'} mmHg / {visit.pulse || '72'} bpm
+                    {visit.bloodPressure || '--'} mmHg / {visit.pulse || '--'} bpm
                   </span>
                 </div>
                 <div className="quick-detail">
@@ -112,7 +112,7 @@ export default function Records({ patient }) {
                 <div className="footer-tags flex-align gap-3">
                   <span className="footer-tag flex-align gap-1">
                     <Pill size={12} className="tag-icon" />
-                    Đơn thuốc ({visit.prescriptions?.length || 2})
+                    Đơn thuốc ({visit.prescriptions?.length || 0})
                   </span>
                   <span className="footer-tag flex-align gap-1">
                     <Activity size={12} className="tag-icon" />
@@ -161,16 +161,16 @@ export default function Records({ patient }) {
                   </div>
                   <div className="info-row">
                     <span className="row-tag">Bác sĩ khám:</span>
-                    <span className="row-text font-bold">{selectedVisit.currentDoctor?.fullName || 'BS. Trần Hữu Nam'}</span>
+                    <span className="row-text font-bold">{selectedVisit.currentDoctor?.fullName || 'Chưa phân công'}</span>
                   </div>
                   <div className="info-row">
                     <span className="row-tag">Chẩn đoán chính:</span>
-                    <span className="row-text font-extrabold primary-text">{selectedVisit.diagnosis || 'Rối loạn Lipid máu (E78.5)'}</span>
+                    <span className="row-text font-extrabold primary-text">{selectedVisit.diagnosis || 'Chưa có chẩn đoán'}</span>
                   </div>
                   <div className="info-row block-row">
                     <span className="row-tag">Dặn dò của Bác sĩ:</span>
                     <p className="advice-paragraph">
-                      {selectedVisit.advice || 'Hạn chế ăn đồ béo ngọt, da động vật, mỡ động vật. Tăng cường ăn rau quả xanh, cá. Chăm chỉ đi bộ nhẹ nhàng 30 phút mỗi ngày. Tái khám sau 3 tháng.'}
+                      {selectedVisit.advice || 'Chưa có lời dặn của bác sĩ.'}
                     </p>
                   </div>
                 </div>
@@ -191,18 +191,18 @@ export default function Records({ patient }) {
                     <tbody>
                       <tr>
                         <td className="font-semibold">Huyết áp (Blood Pressure)</td>
-                        <td className="text-center font-bold">{selectedVisit.bloodPressure || '120/80'} mmHg</td>
+                        <td className="text-center font-bold">{selectedVisit.bloodPressure || '--'} mmHg</td>
                         <td className="text-right light-text">90/60 - 130/80</td>
                       </tr>
                       <tr>
                         <td className="font-semibold">Nhịp tim (Pulse)</td>
-                        <td className="text-center font-bold">{selectedVisit.pulse || '72'} bpm</td>
+                        <td className="text-center font-bold">{selectedVisit.pulse || '--'} bpm</td>
                         <td className="text-right light-text">60 - 90</td>
                       </tr>
                       <tr>
                         <td className="font-semibold">Nhiệt độ cơ thể (Temperature)</td>
                         <td className="text-center font-bold">
-                          {selectedVisit.temperature || '36.6'} °C
+                          {selectedVisit.temperature || '--'} °C
                           {selectedVisit.temperature > 37.5 && (
                             <span className="alert-indicator flex-align gap-1 inline-flex">
                               <AlertCircle size={10} /> Sốt nhẹ
@@ -221,7 +221,7 @@ export default function Records({ patient }) {
                 </div>
               </div>
 
-              {/* Section 3: Prescriptions (Fallback to default if empty in backend) */}
+              {/* Section 3: Prescriptions (chỉ hiển thị dữ liệu thật từ backend) */}
               <div className="sheet-section">
                 <h4 className="section-title-bar">Đơn thuốc chỉ định</h4>
                 <div className="meds-list">
@@ -239,29 +239,7 @@ export default function Records({ patient }) {
                       </div>
                     ))
                   ) : (
-                    // Default fallback prescription for simulation
-                    <>
-                      <div className="med-item">
-                        <div className="med-left">
-                          <div className="med-number">1</div>
-                          <div>
-                            <span className="med-name">Lipitor 20mg (Atorvastatin)</span>
-                            <p className="med-instruction">Uống 1 viên vào buổi tối sau khi ăn xong</p>
-                          </div>
-                        </div>
-                        <span className="med-qty">SL: 30 viên</span>
-                      </div>
-                      <div className="med-item">
-                        <div className="med-left">
-                          <div className="med-number">2</div>
-                          <div>
-                            <span className="med-name">Concor 5mg (Bisoprolol)</span>
-                            <p className="med-instruction">Uống 1/2 viên vào buổi sáng lúc 08h00</p>
-                          </div>
-                        </div>
-                        <span className="med-qty">SL: 15 viên</span>
-                      </div>
-                    </>
+                    <p className="light-text">Chưa có đơn thuốc cho lượt khám này.</p>
                   )}
                 </div>
               </div>

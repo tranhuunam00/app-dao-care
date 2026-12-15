@@ -174,64 +174,19 @@ export const apiService = {
 
   // Patients - get a specific patient profile
   getPatientsList: async () => {
-    try {
-      return await apiFetch('/patients');
-    } catch (e) {
-      console.warn('API getPatientsList failed, returning mock patients list', e);
-      return [
-        { id: 'a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1', fullName: 'Trần Quốc Bảo', patientCode: 'BN-2026-0001', dob: '1988-08-15', gender: 'MALE', phone: '0905123456' },
-        { id: 'a2a2a2a2-a2a2-a2a2-a2a2-a2a2a2a2a2a2', fullName: 'Nguyễn Thị Kim Chi', patientCode: 'BN-2026-0002', dob: '1995-10-12', gender: 'FEMALE', phone: '0988223344' }
-      ];
-    }
+    return await apiFetch('/patients');
   },
 
   // Search a patient by phone
-  getPatientProfile: async (phone = '0905123456') => {
-    try {
-      const list = await apiFetch(`/patients?search=${phone}`);
-      if (list && list.length > 0) {
-        return list[0];
-      }
-      throw new Error('Not found');
-    } catch (e) {
-      console.warn('API getPatientProfile failed, using mock patient', e);
-      return {
-        id: 'a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1',
-        fullName: 'Trần Quốc Bảo',
-        patientCode: 'BN-2026-0001',
-        dob: '1988-08-15',
-        gender: 'MALE',
-        phone: '0905123456',
-        email: 'baotq@gmail.com',
-        address: '72 Nguyễn Chí Thanh, Láng Thượng, Đống Đa, Hà Nội',
-        cccd: '037088998811'
-      };
-    }
+  getPatientProfile: async (phone) => {
+    if (!phone) return null;
+    const list = await apiFetch(`/patients?search=${encodeURIComponent(phone)}`);
+    return list && list.length > 0 ? list[0] : null;
   },
 
   // Appointments list for a patient
   getAppointments: async (patientId) => {
-    try {
-      return await apiFetch(`/appointments?patientId=${patientId}`);
-    } catch (e) {
-      console.warn('API getAppointments failed, returning mock appointment list', e);
-      const todayStr = new Date().toISOString().split('T')[0];
-      return [
-        {
-          id: 'b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1',
-          appointmentCode: 'LH260624-0001',
-          patientId: patientId,
-          branch: { name: 'Cơ sở Hà Nội - Hai Bà Trưng' },
-          doctor: { fullName: 'BS. Trần Hữu Nam' },
-          service: { name: 'Khám nội tổng quát' },
-          appointmentDate: todayStr,
-          startTime: '09:00',
-          endTime: '09:30',
-          status: 'CONFIRMED',
-          notes: 'Khám dạ dày định kỳ'
-        }
-      ];
-    }
+    return await apiFetch(`/appointments?patientId=${encodeURIComponent(patientId)}`);
   },
 
   // Create appointment
@@ -260,25 +215,6 @@ export const apiService = {
 
   // Visits / Medical history list
   getVisits: async (patientId) => {
-    try {
-      return await apiFetch(`/visits?patientId=${patientId}`);
-    } catch (e) {
-      console.warn('API getVisits failed, returning mock visits list', e);
-      return [
-        {
-          id: 'c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1',
-          visitCode: 'LK260624-0001',
-          patientId: patientId,
-          queueNumber: 1,
-          status: 'COMPLETED',
-          reason: 'Đau dạ dày, chướng bụng',
-          bloodPressure: '120/80',
-          pulse: 78,
-          temperature: 36.6,
-          weight: 65.5,
-          createdAt: new Date('2026-05-15T10:15:00.000Z')
-        }
-      ];
-    }
+    return await apiFetch(`/visits?patientId=${encodeURIComponent(patientId)}`);
   }
 };

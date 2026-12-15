@@ -129,9 +129,21 @@ export default function Booking({ setActiveTab, patient }) {
   }, [date]);
 
   // Filter services by selected specialty if applicable
-  const filteredServices = servicesList.filter(srv => 
-    !selectedSpecialtyId || !srv.specialtyId || srv.specialtyId === selectedSpecialtyId
+  // Chỉ cho đặt dịch vụ KHÁM (xét nghiệm/CĐHA do bác sĩ chỉ định sau khi khám)
+  const filteredServices = servicesList.filter(srv =>
+    srv.isActive !== false &&
+    (!srv.category || srv.category === 'EXAMINATION') &&
+    (!selectedSpecialtyId || !srv.specialtyId || srv.specialtyId === selectedSpecialtyId)
   );
+
+  // Giá niêm yết đang hiệu lực (bảng giá LISTED mới nhất có effectiveDate <= hôm nay)
+  const getListedPrice = (srv) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const listed = (srv.prices || [])
+      .filter(p => p.priceType === 'LISTED' && (!p.effectiveDate || String(p.effectiveDate).slice(0, 10) <= today))
+      .sort((a, b) => String(b.effectiveDate || '').localeCompare(String(a.effectiveDate || '')));
+    return listed.length ? Number(listed[0].amount) : null;
+  };
 
   const handleSubmit = async () => {
     if ((patient && !patient.id) || !selectedBranchId) {
@@ -409,7 +421,7 @@ export default function Booking({ setActiveTab, patient }) {
                 <option value="">Khám lâm sàng / Tư vấn chung</option>
                 {filteredServices.map(srv => (
                   <option key={srv.id} value={srv.id}>
-                    {srv.name} — {srv.listedPrice ? `${srv.listedPrice.toLocaleString('vi-VN')}đ` : '200.000đ'}
+                    {srv.name}{getListedPrice(srv) != null ? ` — ${getListedPrice(srv).toLocaleString('vi-VN')}đ` : ''}
                   </option>
                 ))}
               </select>
