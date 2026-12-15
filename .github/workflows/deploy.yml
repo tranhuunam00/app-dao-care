@@ -1,4 +1,4 @@
-name: CI/CD Deploy app-dao-care Web to VPS (Nginx)
+name: CI/CD Build Android APK & AAB (CH Play)
 
 on:
   push:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-app-dao-care-${{ github.ref }}
+  group: build-app-dao-care-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
-    name: Lint, Build & Deploy app-dao-care Web
+  build-android:
+    name: Lint, Build Web & Package Android (APK / AAB)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,37 +23,66 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install dependencies
         run: npm ci
 
       - name: Run linter
         run: npm run lint
 
-      - name: Build web production bundle
+      - name: Build web bundle for Capacitor
         env:
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
         run: npm run build
 
-      - name: Setup SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
 
-      - name: Deploy dist/ to VPS Nginx via rsync
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+      - name: Build Debug APK (for quick phone/emulator testing)
         run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
 
-          ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "mkdir -p '$VPS_APP_DIR'"
-          rsync -az --delete -e "ssh -p $VPS_PORT" dist/ "$VPS_USER@$VPS_HOST:$VPS_APP_DIR/"
-          ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "
-            if command -v nginx >/dev/null 2>&1; then
-              sudo -n nginx -t >/dev/null 2>&1 && sudo -n systemctl reload nginx || true
-            fi
-          "
+      - name: Build Release AAB (for Google Play / CH Play)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            ./gradlew bundleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+          else
+            echo "ANDROID_KEYSTORE_BASE64 not set; building unsigned release bundle."
+            ./gradlew bundleRelease --no-daemon
+          fi
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dao-care-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload CH Play AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dao-care-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30

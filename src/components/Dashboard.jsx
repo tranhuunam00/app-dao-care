@@ -13,16 +13,26 @@ export default function Dashboard({ setActiveTab, patient }) {
 
   const loadUpcoming = () => {
     if (!patient?.id) return;
-    apiService.getAppointments(patient.id)
-      .then(apps => {
+    Promise.all([
+      apiService.getAppointments(patient.id),
+      apiService.getVisits(patient.id).catch(() => []),
+    ])
+      .then(([apps, visits]) => {
         const now = new Date();
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const closedAppointmentIds = new Set(
+          (visits || [])
+            .filter(v => v.appointmentId && ['COMPLETED', 'CANCELLED'].includes(v.status))
+            .map(v => v.appointmentId),
+        );
+
         const upcomingApps = (apps || [])
           .filter(app => {
             if (!['BOOKED', 'CONFIRMED', 'CHECKED_IN'].includes(app.status)) return false;
+            if (closedAppointmentIds.has(app.id)) return false;
             try {
               const endOrStart = app.endTime || app.startTime || '23:59';
               const appDateTime = new Date(`${app.appointmentDate}T${endOrStart}:00`);
-              const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
               return app.status === 'CHECKED_IN'
                 ? app.appointmentDate >= todayStr
                 : appDateTime >= now;
