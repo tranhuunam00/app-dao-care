@@ -606,7 +606,12 @@ export default function Booking({ setActiveTab, patient }) {
             <Clock size={16} />
             <span>
               {time ? (
-                <>Giờ khám dự kiến <b>{time}</b>, {getFormattedDate(date)}{selectedBranch ? ` · ${selectedBranch.name}` : ''}</>
+                <>
+                  Giờ khám dự kiến <b>{time}</b>, {getFormattedDate(date)}{selectedBranch ? ` · ${selectedBranch.name}` : ''}
+                  {(new Date(`${date}T${time}:00`) - Date.now()) / 60000 < 60 && (
+                    <small className="booking-schedule-summary__note">Giờ hẹn còn dưới 60 phút: đặt xong sẽ không hủy được trên app, cần gọi phòng khám.</small>
+                  )}
+                </>
               ) : (
                 <>Ngày {getFormattedDate(date)} không còn khung giờ trống, vui lòng chọn ngày khác</>
               )}

@@ -687,3 +687,11 @@
   cursor: pointer;
   padding: 4px 6px;
 }
+
+.booking-schedule-summary__note {
+  display: block;
+  margin-top: 4px;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.4;
+}

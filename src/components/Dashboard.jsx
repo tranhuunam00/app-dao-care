@@ -7,6 +7,9 @@ import { vitalRanges } from '../utils/vitals';
 const NO_DATA = { label: 'Chưa có dữ liệu', tag: 'gray-tag' };
 
 const CANCEL_REASONS = ['Bận việc đột xuất', 'Đã đỡ, không cần khám', 'Muốn đổi ngày khác', 'Lý do khác'];
+// Khớp PATIENT_CANCEL_CUTOFF_MINUTES ở BE: sát giờ hẹn thì app không hủy được, phải gọi phòng khám
+const CANCEL_CUTOFF_MINUTES = 60;
+const minutesUntilAppointment = (app) => (new Date(`${app.appointmentDate}T${app.startTime || '00:00'}:00`) - Date.now()) / 60000;
 
 // Khoảng bình thường theo tuổi, khớp bảng sinh hiệu ở màn Kết quả (trẻ em mạch nhanh, huyết áp thấp hơn người lớn)
 function classifyBloodPressure(value, range) {
@@ -360,6 +363,16 @@ export default function Dashboard({ setActiveTab, patient }) {
                     Giữ lại
                   </button>
                 </>
+              ) : minutesUntilAppointment(upcomingAppointment) < CANCEL_CUTOFF_MINUTES ? (
+                // Sát giờ hẹn: BE từ chối hủy qua app → cho gọi thẳng phòng khám thay vì để bấm rồi báo lỗi
+                <a
+                  href={`tel:${upcomingAppointment.branch?.hotline || '19006060'}`}
+                  className="btn btn-muted flex-center"
+                  style={{ textDecoration: 'none' }}
+                  title={`Còn dưới ${CANCEL_CUTOFF_MINUTES} phút tới giờ hẹn, gọi phòng khám để hủy`}
+                >
+                  Gọi để hủy
+                </a>
               ) : (
                 <button onClick={() => { setConfirmCancel(true); setAppointmentFeedback(null); }} className="btn btn-muted">
                   Hủy lịch
