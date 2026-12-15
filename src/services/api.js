@@ -5,6 +5,7 @@ const PATIENT_TOKEN_KEY = 'patient_jwt_token';
 const PATIENT_REFRESH_TOKEN_KEY = 'patient_refresh_token';
 const PATIENT_PROFILES_KEY = 'patient_profiles';
 const SELECTED_PATIENT_KEY = 'selected_patient';
+const PATIENT_ACCOUNT_KEY = 'patient_account';
 
 // Convert YYYY-MM-DD / ISO timestamp / Date to DD/MM/YYYY
 export function formatDbDateToDisplay(dbDate) {
@@ -55,6 +56,12 @@ function persistAuthSession(data) {
   if (Array.isArray(data?.patients)) {
     localStorage.setItem(PATIENT_PROFILES_KEY, JSON.stringify(data.patients));
   }
+  if (data?.user) {
+    localStorage.setItem(
+      PATIENT_ACCOUNT_KEY,
+      JSON.stringify({ username: data.user.username || null, email: data.user.email || null }),
+    );
+  }
 }
 
 function clearPatientSession() {
@@ -62,6 +69,21 @@ function clearPatientSession() {
   localStorage.removeItem(PATIENT_REFRESH_TOKEN_KEY);
   localStorage.removeItem(PATIENT_PROFILES_KEY);
   localStorage.removeItem(SELECTED_PATIENT_KEY);
+  localStorage.removeItem(PATIENT_ACCOUNT_KEY);
+}
+
+const ACCOUNT_PHONE_PATTERN = /^0\d{9}$/;
+
+/** Tài khoản đang đăng nhập: SĐT (nếu đăng ký bằng SĐT) và email đăng nhập. */
+function getStoredAccount() {
+  try {
+    const account = JSON.parse(localStorage.getItem(PATIENT_ACCOUNT_KEY) || 'null') || {};
+    const fromEmail = (account.email || '').match(/^(0\d{9})@hisdaocare\.com$/);
+    const phone = ACCOUNT_PHONE_PATTERN.test(account.username || '') ? account.username : fromEmail?.[1] || null;
+    return { phone, email: account.email || null };
+  } catch {
+    return { phone: null, email: null };
+  }
 }
 
 // Common fetch helper with JWT auth header
@@ -88,7 +110,18 @@ async function apiFetch(endpoint, options = {}) {
   }
 
   if (!res.ok) {
-    throw new Error(`API error: ${res.statusText} (${res.status})`);
+    // Hiển thị thông báo nghiệp vụ của BE (tiếng Việt) thay vì mã HTTP thô
+    let message = '';
+    try {
+      const body = await res.json();
+      const raw = body?.message ?? body?.error?.message;
+      message = Array.isArray(raw) ? raw.join(', ') : raw || '';
+    } catch {
+      // body không phải JSON
+    }
+    const error = new Error(message || `Lỗi hệ thống (${res.status}). Vui lòng thử lại sau.`);
+    error.status = res.status;
+    throw error;
   }
 
   if (res.status === 204) return null;
@@ -112,9 +145,36 @@ export const apiService = {
     });
 
     if (!res.ok) {
-      throw new Error('Sai tài khoản hoặc mật khẩu.');
+      if (res.status === 401) {
+        const detail = await res.json().catch(() => null);
+        throw new Error(
+          /vô hiệu hóa|khóa/i.test(detail?.message || '')
+            ? detail.message
+            : 'Sai số điện thoại hoặc mật khẩu.',
+        );
+      }
+      if (res.status === 429) throw new Error('Bạn thử quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.');
+      throw new Error('Không đăng nhập được. Vui lòng thử lại sau.');
     }
 
+    const data = await res.json();
+    persistAuthSession(data);
+    return data;
+  },
+
+  // Bệnh nhân tự đăng ký tài khoản bằng SĐT + mật khẩu (đăng nhập luôn sau khi đăng ký)
+  registerPatientAccount: async ({ fullName, phone, password, dob, gender }) => {
+    const res = await fetch(`${BASE_URL}/auth/patient-register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fullName, phone, password, dob: dob || undefined, gender: gender || undefined }),
+    });
+    if (!res.ok) {
+      const detail = await res.json().catch(() => null);
+      const raw = detail?.message;
+      if (res.status === 429) throw new Error('Bạn thử quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.');
+      throw new Error((Array.isArray(raw) ? raw.join(', ') : raw) || 'Không đăng ký được. Vui lòng thử lại sau.');
+    }
     const data = await res.json();
     persistAuthSession(data);
     return data;
@@ -141,6 +201,8 @@ export const apiService = {
     persistAuthSession(data);
     return data;
   },
+
+  getStoredAccount,
 
   getStoredPatientProfiles: () => {
     const raw = localStorage.getItem(PATIENT_PROFILES_KEY);
@@ -213,6 +275,14 @@ export const apiService = {
     return await apiFetch(`/appointments/${id}`, {
       method: 'PUT',
       body: JSON.stringify(appointmentDto),
+    });
+  },
+
+  // Hủy lịch hẹn (bệnh nhân chỉ hủy được lịch của mình, trước giờ hẹn tối thiểu 60 phút)
+  cancelAppointment: async (id, reason) => {
+    return await apiFetch(`/appointments/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || undefined }),
     });
   },
 

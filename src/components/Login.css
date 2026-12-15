@@ -357,3 +357,17 @@
   background-color: white;
   box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.08);
 }
+
+.register-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-primary-light, #ecfdf5);
+  color: var(--color-text-muted, #475569);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.error-banner svg {
+  flex-shrink: 0;
+}

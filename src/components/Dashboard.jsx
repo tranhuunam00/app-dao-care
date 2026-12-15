@@ -3,12 +3,37 @@ import { Calendar, FileText, Heart, Phone, MapPin, Clock, QrCode, X, Activity, U
 import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Dashboard.css';
 
+const NO_DATA = { label: 'Chưa có dữ liệu', tag: 'gray-tag' };
+
+const CANCEL_REASONS = ['Bận việc đột xuất', 'Đã đỡ, không cần khám', 'Muốn đổi ngày khác', 'Lý do khác'];
+
+// Khoảng bình thường khớp bảng sinh hiệu ở màn Kết quả: HA 90/60 – 130/80 mmHg, mạch 60 – 90 lần/phút
+function classifyBloodPressure(value) {
+  const m = String(value || '').match(/^\s*(\d{2,3})\s*\/\s*(\d{2,3})/);
+  if (!m) return NO_DATA;
+  const sys = Number(m[1]);
+  const dia = Number(m[2]);
+  if (sys >= 140 || dia >= 90) return { label: 'Cao – nên hỏi bác sĩ', tag: 'red-tag' };
+  if (sys > 130 || dia > 80) return { label: 'Hơi cao', tag: 'amber-tag' };
+  if (sys < 90 || dia < 60) return { label: 'Thấp', tag: 'amber-tag' };
+  return { label: 'Trong ngưỡng', tag: 'green-tag' };
+}
+
+function classifyPulse(value) {
+  const n = Number(value);
+  if (!value || value === '--' || Number.isNaN(n)) return NO_DATA;
+  if (n > 90) return { label: 'Nhanh', tag: 'amber-tag' };
+  if (n < 60) return { label: 'Chậm', tag: 'amber-tag' };
+  return { label: 'Trong ngưỡng', tag: 'green-tag' };
+}
+
 export default function Dashboard({ setActiveTab, patient }) {
   const [showTicket, setShowTicket] = useState(false);
   const [upcomingAppointment, setUpcomingAppointment] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [appointmentFeedback, setAppointmentFeedback] = useState('');
+  const [appointmentFeedback, setAppointmentFeedback] = useState(null); // { type: 'success' | 'error', text }
+  const [cancelReason, setCancelReason] = useState('');
   const [vitals, setVitals] = useState(null);
 
   const loadUpcoming = () => {
@@ -58,7 +83,7 @@ export default function Dashboard({ setActiveTab, patient }) {
   useEffect(() => {
     if (!patient?.id) return;
     setConfirmCancel(false);
-    setAppointmentFeedback('');
+    setAppointmentFeedback(null);
     loadUpcoming();
 
     // 2. Fetch visits to get latest vitals
@@ -130,14 +155,27 @@ export default function Dashboard({ setActiveTab, patient }) {
   const handleCancelAppointment = async () => {
     if (!upcomingAppointment) return;
     setCancelling(true);
-    setAppointmentFeedback('');
+    setAppointmentFeedback(null);
     try {
-      await apiService.updateAppointment(upcomingAppointment.id, { status: 'CANCELLED' });
+      await apiService.cancelAppointment(upcomingAppointment.id, cancelReason);
       setConfirmCancel(false);
-      setAppointmentFeedback('Đã hủy lịch hẹn thành công.');
+      setCancelReason('');
+      setAppointmentFeedback({
+        type: 'success',
+        text: `Đã hủy lịch hẹn ${upcomingAppointment.appointmentCode || ''} ngày ${getFormattedDate(upcomingAppointment.appointmentDate)}.`,
+      });
       loadUpcoming();
     } catch (err) {
-      setAppointmentFeedback(err?.message || 'Không thể hủy lịch hẹn. Vui lòng liên hệ hotline phòng khám.');
+      // 409 = quá sát giờ hẹn / lịch không còn hủy được: thử lại vô ích, đóng khung hủy
+      if (err?.status === 409) {
+        setConfirmCancel(false);
+        setCancelReason('');
+        loadUpcoming();
+      }
+      setAppointmentFeedback({
+        type: 'error',
+        text: err?.message || 'Không thể hủy lịch hẹn. Vui lòng liên hệ hotline phòng khám.',
+      });
     } finally {
       setCancelling(false);
     }
@@ -221,6 +259,11 @@ export default function Dashboard({ setActiveTab, patient }) {
       </div>
 
       {/* Upcoming Appointment */}
+      {appointmentFeedback && (
+        <div className={`appointment-feedback is-${appointmentFeedback.type}`} role="status">
+          {appointmentFeedback.text}
+        </div>
+      )}
       {upcomingAppointment ? (
         <div className="card shadow-card appointment-card">
           <div className="card-header flex-between">
@@ -272,28 +315,44 @@ export default function Dashboard({ setActiveTab, patient }) {
             </div>
           </div>
 
-          {appointmentFeedback && (
-            <p style={{ fontSize: '0.8rem', color: 'var(--color-primary-hover)', marginBottom: '8px', fontWeight: 600 }}>
-              {appointmentFeedback}
-            </p>
+          {confirmCancel && (
+            <div className="cancel-reason-box">
+              <p className="cancel-reason-title">Lý do hủy (không bắt buộc)</p>
+              <div className="cancel-reason-chips">
+                {CANCEL_REASONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={`cancel-reason-chip${cancelReason === r ? ' is-active' : ''}`}
+                    onClick={() => setCancelReason(cancelReason === r ? '' : r)}
+                    disabled={cancelling}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <p className="cancel-reason-note">Chỉ hủy được trên app trước giờ hẹn ít nhất 60 phút.</p>
+            </div>
           )}
           <div className="appointment-actions flex-gap-3">
-            <button onClick={() => setShowTicket(true)} className="btn btn-primary flex-center gap-2 flex-1">
-              <QrCode size={16} />
-              <span>Xem vé điện tử</span>
-            </button>
+            {!confirmCancel && (
+              <button onClick={() => setShowTicket(true)} className="btn btn-primary flex-center gap-2 flex-1">
+                <QrCode size={16} />
+                <span>Xem vé điện tử</span>
+              </button>
+            )}
             {upcomingAppointment.status !== 'CHECKED_IN' && (
               confirmCancel ? (
                 <>
-                  <button onClick={handleCancelAppointment} disabled={cancelling} className="btn btn-muted" style={{ color: '#be123c' }}>
+                  <button onClick={handleCancelAppointment} disabled={cancelling} className="btn btn-muted flex-1" style={{ color: '#be123c' }}>
                     {cancelling ? 'Đang hủy...' : 'Xác nhận hủy'}
                   </button>
-                  <button onClick={() => setConfirmCancel(false)} disabled={cancelling} className="btn btn-muted">
+                  <button onClick={() => { setConfirmCancel(false); setCancelReason(''); }} disabled={cancelling} className="btn btn-muted flex-1">
                     Giữ lại
                   </button>
                 </>
               ) : (
-                <button onClick={() => setConfirmCancel(true)} className="btn btn-muted">
+                <button onClick={() => { setConfirmCancel(true); setAppointmentFeedback(null); }} className="btn btn-muted">
                   Hủy lịch
                 </button>
               )
@@ -325,9 +384,10 @@ export default function Dashboard({ setActiveTab, patient }) {
               {vitals ? vitals.bloodPressure : '--'}{' '}
               {vitals && vitals.bloodPressure !== '--' && <span className="vital-unit">mmHg</span>}
             </div>
-            <span className={`vital-status ${vitals && vitals.bloodPressure !== '--' ? 'green-tag' : 'gray-tag'}`}>
-              {vitals && vitals.bloodPressure !== '--' ? 'Bình thường' : 'Chưa có dữ liệu'}
-            </span>
+            {(() => {
+              const s = classifyBloodPressure(vitals?.bloodPressure);
+              return <span className={`vital-status ${s.tag}`}>{s.label}</span>;
+            })()}
           </div>
           <div className="vital-item blue-bg-opacity">
             <span className="vital-label blue-text">Nhịp tim</span>
@@ -335,9 +395,10 @@ export default function Dashboard({ setActiveTab, patient }) {
               {vitals ? vitals.pulse : '--'}{' '}
               {vitals && vitals.pulse !== '--' && <span className="vital-unit">bpm</span>}
             </div>
-            <span className={`vital-status ${vitals && vitals.pulse !== '--' ? 'green-tag' : 'gray-tag'}`}>
-              {vitals && vitals.pulse !== '--' ? 'Khỏe mạnh' : 'Chưa có dữ liệu'}
-            </span>
+            {(() => {
+              const s = classifyPulse(vitals?.pulse);
+              return <span className={`vital-status ${s.tag}`}>{s.label}</span>;
+            })()}
           </div>
           <div className="vital-item amber-bg-opacity">
             <span className="vital-label amber-text">Cân nặng</span>
@@ -346,7 +407,7 @@ export default function Dashboard({ setActiveTab, patient }) {
               {vitals && vitals.weight !== '--' && <span className="vital-unit">kg</span>}
             </div>
             <span className={`vital-status ${vitals && vitals.weight !== '--' ? 'green-tag' : 'gray-tag'}`}>
-              {vitals && vitals.weight !== '--' ? 'Ổn định' : 'Chưa có dữ liệu'}
+              {vitals && vitals.weight !== '--' ? 'Lần đo gần nhất' : 'Chưa có dữ liệu'}
             </span>
           </div>
           <div className="vital-item green-bg-opacity">

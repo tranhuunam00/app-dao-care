@@ -1,8 +1,8 @@
 import React from 'react';
-import { Activity, Home, Calendar, FileText, Heart, LogOut, User } from 'lucide-react';
+import { Activity, Home, Calendar, FileText, Heart, LogOut, User, Users } from 'lucide-react';
 import './Layout.css';
 
-export default function Layout({ activeTab, setActiveTab, patient, onLogout, children }) {
+export default function Layout({ activeTab, setActiveTab, patient, onLogout, onSwitchProfile, children }) {
   return (
     <div className="layout-shell">
       {/* ================= SIDEBAR (DESKTOP) ================= */}
@@ -26,6 +26,13 @@ export default function Layout({ activeTab, setActiveTab, patient, onLogout, chi
             <span className="patient-mrn-badge">{patient?.patientCode || 'MRN-7890'}</span>
           </div>
         </div>
+
+        {onSwitchProfile && (
+          <button type="button" className="switch-profile-btn" onClick={onSwitchProfile}>
+            <Users size={16} />
+            <span>Đổi hồ sơ / thêm người nhà</span>
+          </button>
+        )}
 
         <nav className="sidebar-nav">
           <button 
@@ -82,6 +89,18 @@ export default function Layout({ activeTab, setActiveTab, patient, onLogout, chi
           <span className="brand-title-mini">DAO CARE</span>
         </div>
         <div className="header-actions">
+          {onSwitchProfile && (
+            <button
+              type="button"
+              className="switch-profile-chip"
+              onClick={onSwitchProfile}
+              aria-label="Đổi hồ sơ hoặc thêm người nhà"
+              title="Đổi hồ sơ / thêm người nhà"
+            >
+              <Users size={14} />
+              <span>{patient?.fullName ? patient.fullName.split(' ').pop() : 'Hồ sơ'}</span>
+            </button>
+          )}
           <button className="notification-trigger" onClick={onLogout} aria-label="Đăng xuất" style={{ color: 'var(--color-rose)' }}>
             <LogOut size={18} />
           </button>

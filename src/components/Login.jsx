@@ -4,15 +4,15 @@ import { apiService } from '../services/api';
 import { isNativeMobileApp } from '../mobile/capacitorInit';
 import './Login.css';
 
+const PHONE_PATTERN = /^0\d{9}$/;
 const GOOGLE_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
   '506643667310-r9u7425ui324en7kh17sskspj5e55kte.apps.googleusercontent.com';
 
 export default function Login({ onLoginSuccess, onGuestBooking }) {
-  const [isRegistering, setIsRegistering] = useState(false);
-  const [showInternalLogin, setShowInternalLogin] = useState(false);
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [identity, setIdentity] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -20,11 +20,8 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
   const isNative = isNativeMobileApp();
   const googleButtonRef = useRef(null);
 
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [dob, setDob] = useState('1995-01-01');
-  const [gender, setGender] = useState('MALE');
-  const [regEmail, setRegEmail] = useState('');
+  const [reg, setReg] = useState({ fullName: '', phone: '', password: '', confirm: '', dob: '', gender: 'MALE' });
+  const setRegField = (field) => (e) => setReg((prev) => ({ ...prev, [field]: e.target.value }));
 
   useEffect(() => {
     let cancelled = false;
@@ -51,6 +48,9 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
         setLoading(false);
       }
     };
+
+    // Google chặn OAuth trong WebView của app Android: chỉ dùng Google trên web
+    if (isNative) return undefined;
 
     const renderGoogleButton = () => {
       if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) {
@@ -106,20 +106,25 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
     return () => {
       cancelled = true;
     };
-  }, [onLoginSuccess]);
+  }, [onLoginSuccess, isNative, mode]);
+
+  const switchMode = (next) => {
+    setError('');
+    setMode(next);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email || !password) {
-      setError('Vui lòng nhập đầy đủ thông tin đăng nhập.');
+    const loginId = identity.trim();
+    if (!loginId || !password) {
+      setError('Vui lòng nhập số điện thoại và mật khẩu.');
       return;
     }
 
     setLoading(true);
     setError('');
-
     try {
-      const data = await apiService.login(email, password);
+      const data = await apiService.login(loginId, password);
       if (data?.accessToken) {
         onLoginSuccess(data);
       } else {
@@ -134,33 +139,25 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
 
   const handleRegister = async (e) => {
     e.preventDefault();
-    if (!fullName || !phone || !dob || !gender) {
-      setError('Vui lòng nhập đầy đủ họ tên, số điện thoại, ngày sinh và giới tính.');
-      return;
-    }
+    const phone = reg.phone.replace(/\D/g, '');
+    if (!reg.fullName.trim()) return setError('Vui lòng nhập họ tên.');
+    if (!PHONE_PATTERN.test(phone)) return setError('Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.');
+    if (reg.password.length < 6) return setError('Mật khẩu phải dài tối thiểu 6 ký tự.');
+    if (reg.password !== reg.confirm) return setError('Mật khẩu nhập lại không khớp.');
 
     setLoading(true);
     setError('');
-
     try {
-      const data = await apiService.login(email, password);
-      if (data?.accessToken) {
-        const newPatient = await apiService.createPatient({
-          fullName,
-          dob,
-          gender,
-          phone,
-          email: regEmail || undefined,
-          address: 'Hà Nội',
-        });
-
-        localStorage.setItem('selected_patient', JSON.stringify(newPatient));
-        onLoginSuccess(data);
-      } else {
-        setError('Đăng ký thất bại. Không thể cấu hình phiên làm việc.');
-      }
+      const data = await apiService.registerPatientAccount({
+        fullName: reg.fullName.trim(),
+        phone,
+        password: reg.password,
+        dob: reg.dob,
+        gender: reg.gender,
+      });
+      onLoginSuccess(data);
     } catch (err) {
-      setError(err.message || 'Lỗi đăng ký bệnh nhân.');
+      setError(err.message || 'Không đăng ký được. Vui lòng thử lại sau.');
     } finally {
       setLoading(false);
     }
@@ -174,161 +171,160 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
             <Activity size={32} />
           </div>
           <h1 className="login-title">DAO CARE</h1>
-          <p className="login-subtitle">Cổng Thông Tin Bệnh Nhân</p>
+          <p className="login-subtitle">{mode === 'register' ? 'Tạo tài khoản bệnh nhân' : 'Cổng Thông Tin Bệnh Nhân'}</p>
         </div>
 
         {error && (
-          <div className="error-banner flex-align gap-2">
+          <div className="error-banner flex-align gap-2" role="alert">
             <ShieldAlert size={18} className="rose-text" />
             <span>{error}</span>
           </div>
         )}
 
-        {!isRegistering ? (
-          <form onSubmit={handleSubmit} className="login-form">
+        {mode === 'login' ? (
+          <div className="login-form">
             <button
               type="button"
               className="btn btn-primary w-full guest-booking-cta"
               onClick={onGuestBooking}
               disabled={loading}
             >
-              <span>Đặt lịch nhanh không cần đăng nhập</span>
+              <span>Đặt lịch nhanh không cần tài khoản</span>
               <ArrowRight size={16} />
             </button>
 
             <div className="login-divider">
-              <span>Hoặc đăng nhập bệnh nhân</span>
+              <span>Hoặc đăng nhập</span>
             </div>
 
-            <div className="google-button-shell">
-              <div ref={googleButtonRef} className="google-button-host" aria-hidden={!googleReady} />
-              {!googleReady && (
-                <button
-                  type="button"
-                  className="btn btn-google google-loading-button w-full"
-                  disabled={!isNative}
-                  onClick={() => {
-                    if (isNative) {
-                      setShowInternalLogin(true);
-                    }
-                  }}
-                >
-                  {isNative ? 'Dùng tài khoản hoặc Đặt lịch nhanh bên trên' : 'Đang tải Google...'}
-                </button>
-              )}
-            </div>
+            <form onSubmit={handleSubmit} className="login-form">
+              <div className="form-group">
+                <label htmlFor="loginPhone">Số điện thoại</label>
+                <input
+                  type="text"
+                  id="loginPhone"
+                  inputMode="tel"
+                  autoComplete="username"
+                  value={identity}
+                  onChange={(e) => setIdentity(e.target.value)}
+                  placeholder="09xxxxxxxx"
+                  disabled={loading}
+                />
+              </div>
 
-            <div className="internal-login-toggle-wrap">
-              <button
-                type="button"
-                className="internal-login-toggle"
-                onClick={() => setShowInternalLogin((v) => !v)}
-              >
-                {showInternalLogin ? 'Ẩn đăng nhập tài khoản hệ thống' : 'Đăng nhập tài khoản hệ thống (DEV / Nhân viên)'}
+              <div className="form-group">
+                <label htmlFor="loginPassword">Mật khẩu</label>
+                <input
+                  type="password"
+                  id="loginPassword"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  disabled={loading}
+                />
+              </div>
+
+              <button type="submit" className="btn btn-primary login-submit-btn w-full" disabled={loading}>
+                {loading ? (
+                  <span className="spinner">Đang đăng nhập...</span>
+                ) : (
+                  <>
+                    <span>Đăng nhập</span>
+                    <ArrowRight size={16} />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="toggle-auth-view">
+              <span>Chưa có tài khoản? </span>
+              <button type="button" className="toggle-link-btn" onClick={() => switchMode('register')} disabled={loading}>
+                Đăng ký bằng số điện thoại
               </button>
             </div>
 
-            {showInternalLogin && (
-              <div className="internal-login-panel">
-                <div className="form-group">
-                  <label htmlFor="email">Email tài khoản</label>
-                  <input
-                    type="email"
-                    id="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nhanvien@hisdaocare.com"
-                    disabled={loading}
-                  />
+            {!isNative && (
+              <>
+                <div className="login-divider">
+                  <span>hoặc</span>
                 </div>
-
-                <div className="form-group">
-                  <label htmlFor="password">Mật khẩu</label>
-                  <input
-                    type="password"
-                    id="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    disabled={loading}
-                  />
-                </div>
-
-                <div className="test-credential-badge">
-                  <span className="badge-tag">DEV</span>
-                  <p className="badge-desc">Dành cho tài khoản nội bộ hoặc kiểm thử dữ liệu hệ thống.</p>
-                </div>
-
-                <button type="submit" className="btn btn-primary login-submit-btn w-full" disabled={loading}>
-                  {loading ? (
-                    <span className="spinner">Đang xác thực...</span>
-                  ) : (
-                    <>
-                      <span>Đăng Nhập</span>
-                      <ArrowRight size={16} />
-                    </>
+                <div className="google-button-shell">
+                  <div ref={googleButtonRef} className="google-button-host" aria-hidden={!googleReady} />
+                  {!googleReady && (
+                    <button type="button" className="btn btn-google google-loading-button w-full" disabled>
+                      Đang tải Google...
+                    </button>
                   )}
-                </button>
-
-                <div className="toggle-auth-view">
-                  <span>Tạo hồ sơ test mới? </span>
-                  <button type="button" className="toggle-link-btn" onClick={() => setIsRegistering(true)} disabled={loading}>
-                    Đăng ký hồ sơ ngay
-                  </button>
                 </div>
-              </div>
+              </>
             )}
-          </form>
+          </div>
         ) : (
           <form onSubmit={handleRegister} className="login-form">
             <div className="form-group">
-              <label htmlFor="fullName">Họ và tên bệnh nhân *</label>
+              <label htmlFor="regFullName">Họ và tên *</label>
               <input
                 type="text"
-                id="fullName"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                id="regFullName"
+                autoComplete="name"
+                value={reg.fullName}
+                onChange={setRegField('fullName')}
                 placeholder="Nguyễn Văn A"
                 disabled={loading}
-                required
               />
             </div>
 
             <div className="form-group">
-              <label htmlFor="phone">Số điện thoại liên hệ *</label>
+              <label htmlFor="regPhone">Số điện thoại (dùng để đăng nhập) *</label>
               <input
                 type="tel"
-                id="phone"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="0901234567"
+                id="regPhone"
+                inputMode="tel"
+                autoComplete="tel"
+                maxLength={10}
+                value={reg.phone}
+                onChange={setRegField('phone')}
+                placeholder="09xxxxxxxx"
                 disabled={loading}
-                required
               />
             </div>
 
             <div className="form-grid">
               <div className="form-group">
-                <label htmlFor="dob">Ngày sinh *</label>
+                <label htmlFor="regPassword">Mật khẩu *</label>
                 <input
-                  type="date"
-                  id="dob"
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
+                  type="password"
+                  id="regPassword"
+                  autoComplete="new-password"
+                  value={reg.password}
+                  onChange={setRegField('password')}
+                  placeholder="Tối thiểu 6 ký tự"
                   disabled={loading}
-                  required
                 />
               </div>
-
               <div className="form-group">
-                <label htmlFor="gender">Giới tính *</label>
-                <select
-                  id="gender"
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value)}
+                <label htmlFor="regConfirm">Nhập lại *</label>
+                <input
+                  type="password"
+                  id="regConfirm"
+                  autoComplete="new-password"
+                  value={reg.confirm}
+                  onChange={setRegField('confirm')}
+                  placeholder="Nhập lại mật khẩu"
                   disabled={loading}
-                  required
-                >
+                />
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-group">
+                <label htmlFor="regDob">Ngày sinh</label>
+                <input type="date" id="regDob" value={reg.dob} onChange={setRegField('dob')} disabled={loading} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="regGender">Giới tính</label>
+                <select id="regGender" value={reg.gender} onChange={setRegField('gender')} disabled={loading}>
                   <option value="MALE">Nam</option>
                   <option value="FEMALE">Nữ</option>
                   <option value="OTHER">Khác</option>
@@ -336,24 +332,16 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
               </div>
             </div>
 
-            <div className="form-group">
-              <label htmlFor="regEmail">Email liên hệ</label>
-              <input
-                type="email"
-                id="regEmail"
-                value={regEmail}
-                onChange={(e) => setRegEmail(e.target.value)}
-                placeholder="email@example.com"
-                disabled={loading}
-              />
-            </div>
+            <p className="register-hint">
+              Cả gia đình dùng chung một tài khoản: sau khi đăng nhập, bạn có thể thêm hồ sơ cho bố mẹ, con cái.
+            </p>
 
             <button type="submit" className="btn btn-primary login-submit-btn w-full" disabled={loading}>
               {loading ? (
-                <span className="spinner">Đang tạo hồ sơ...</span>
+                <span className="spinner">Đang tạo tài khoản...</span>
               ) : (
                 <>
-                  <span>Đăng Ký Hồ Sơ</span>
+                  <span>Tạo tài khoản</span>
                   <ArrowRight size={16} />
                 </>
               )}
@@ -361,8 +349,8 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
 
             <div className="toggle-auth-view">
               <span>Đã có tài khoản? </span>
-              <button type="button" className="toggle-link-btn" onClick={() => setIsRegistering(false)} disabled={loading}>
-                Quay lại đăng nhập
+              <button type="button" className="toggle-link-btn" onClick={() => switchMode('login')} disabled={loading}>
+                Đăng nhập
               </button>
             </div>
           </form>
@@ -371,7 +359,7 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
         <div className="login-footer">
           <p className="support-hotline">
             <Phone size={14} />
-            Hỗ trợ kỹ thuật: <strong>1900 6060</strong>
+            Quên mật khẩu hoặc cần hỗ trợ: <strong>1900 6060</strong>
           </p>
         </div>
       </div>

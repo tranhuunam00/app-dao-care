@@ -439,6 +439,16 @@
   color: var(--color-text-muted);
 }
 
+.amber-tag {
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+.red-tag {
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
 .link-btn {
   font-size: 0.75rem;
   font-weight: 700;
@@ -607,4 +617,72 @@
   .vitals-grid {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+.appointment-feedback {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.appointment-feedback.is-success {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.appointment-feedback.is-error {
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
+}
+
+.cancel-reason-box {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+
+.cancel-reason-title {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #9a3412;
+}
+
+.cancel-reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cancel-reason-chip {
+  padding: 5px 10px;
+  border: 1px solid #fdba74;
+  border-radius: 999px;
+  background: #fff;
+  color: #9a3412;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.cancel-reason-chip.is-active {
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #fff;
+}
+
+.cancel-reason-note {
+  margin: 8px 0 0;
+  font-size: 0.72rem;
+  color: #9a3412;
+}
+
+.appointment-actions .flex-1 {
+  flex: 1;
+  white-space: nowrap;
 }

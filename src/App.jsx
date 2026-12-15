@@ -26,6 +26,7 @@ function App() {
   });
 
   const [isGuest, setIsGuest] = useState(false);
+  const [choosingProfile, setChoosingProfile] = useState(false);
   const navStateRef = useRef({ isGuest, token, patient, activeTab });
   navStateRef.current = { isGuest, token, patient, activeTab };
 
@@ -75,6 +76,8 @@ function App() {
   const handlePatientSelect = (selectedPatient) => {
     localStorage.setItem('selected_patient', JSON.stringify(selectedPatient));
     setPatient(selectedPatient);
+    setChoosingProfile(false);
+    setActiveTab('dashboard');
   };
 
   const handlePatientUpdate = (updatedPatient) => {
@@ -99,6 +102,7 @@ function App() {
     apiService.clearPatientSession();
     setToken(null);
     setPatient(null);
+    setChoosingProfile(false);
     setActiveTab('dashboard');
   };
 
@@ -135,12 +139,26 @@ function App() {
     return <Login onLoginSuccess={handleLoginSuccess} onGuestBooking={() => setIsGuest(true)} />;
   }
 
-  if (!patient) {
-    return <PatientSelect onPatientSelect={handlePatientSelect} onLogout={handleLogout} />;
+  if (!patient || choosingProfile) {
+    return (
+      <PatientSelect
+        onPatientSelect={handlePatientSelect}
+        onLogout={handleLogout}
+        autoSelectSingle={!patient}
+        currentPatientId={patient?.id}
+        onBack={patient ? () => setChoosingProfile(false) : undefined}
+      />
+    );
   }
 
   return (
-    <Layout activeTab={activeTab} setActiveTab={setActiveTab} patient={patient} onLogout={handleLogout}>
+    <Layout
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+      patient={patient}
+      onLogout={handleLogout}
+      onSwitchProfile={() => setChoosingProfile(true)}
+    >
       {activeTab === 'dashboard' && <Dashboard setActiveTab={setActiveTab} patient={patient} />}
       {activeTab === 'booking' && <Booking setActiveTab={setActiveTab} patient={patient} />}
       {activeTab === 'records' && <Records patient={patient} />}
