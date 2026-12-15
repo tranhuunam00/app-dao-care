@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, ArrowRight, Phone, ShieldAlert } from 'lucide-react';
 import { apiService } from '../services/api';
+import { isNativeMobileApp } from '../mobile/capacitorInit';
 import './Login.css';
 
 const GOOGLE_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
@@ -16,6 +17,7 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
+  const isNative = isNativeMobileApp();
   const googleButtonRef = useRef(null);
 
   const [fullName, setFullName] = useState('');
@@ -201,8 +203,17 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
             <div className="google-button-shell">
               <div ref={googleButtonRef} className="google-button-host" aria-hidden={!googleReady} />
               {!googleReady && (
-                <button type="button" className="btn btn-google google-loading-button w-full" disabled>
-                  Đang tải Google...
+                <button
+                  type="button"
+                  className="btn btn-google google-loading-button w-full"
+                  disabled={!isNative}
+                  onClick={() => {
+                    if (isNative) {
+                      setShowInternalLogin(true);
+                    }
+                  }}
+                >
+                  {isNative ? 'Dùng tài khoản hoặc Đặt lịch nhanh bên trên' : 'Đang tải Google...'}
                 </button>
               )}
             </div>

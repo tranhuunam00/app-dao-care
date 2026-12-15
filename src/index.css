@@ -50,6 +50,10 @@
   -webkit-tap-highlight-color: transparent; /* Remove touch highlight on mobile */
 }
 
+html, body {
+  overscroll-behavior-y: contain;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--color-bg);
@@ -57,6 +61,8 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 button, input, select, textarea {

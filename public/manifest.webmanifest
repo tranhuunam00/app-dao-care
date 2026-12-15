@@ -1,0 +1,18 @@
+{
+  "name": "DAO CARE - Cổng Thông Tin Bệnh Nhân",
+  "short_name": "DAO CARE",
+  "description": "Đặt lịch khám, tra cứu kết quả xét nghiệm và theo dõi sổ tay sức khỏe",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#059669",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

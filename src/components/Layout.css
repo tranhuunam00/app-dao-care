@@ -165,13 +165,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
   background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   position: sticky;
   top: 0;
   z-index: 90;
-  height: var(--header-height);
+  min-height: calc(var(--header-height) + env(safe-area-inset-top));
 }
 
 .brand-mini {
@@ -245,7 +245,7 @@
   flex: 1;
   width: 100%;
   padding: 16px;
-  padding-bottom: calc(var(--bottom-nav-height) + 16px); /* Padding for bottom nav on mobile */
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 16px); /* Padding for bottom nav on mobile */
 }
 
 /* ==========================================================================
@@ -257,13 +257,14 @@
   bottom: 0;
   left: 0;
   right: 0;
-  height: var(--bottom-nav-height);
+  min-height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
   background-color: var(--color-surface);
   border-top: 1px solid var(--color-border);
   z-index: 100;
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.03);
-  padding: 6px 16px;
+  padding: 6px 16px calc(6px + env(safe-area-inset-bottom));
   justify-content: space-between;
+  user-select: none;
 }
 
 .bottom-nav-btn {
@@ -300,25 +301,25 @@
    Responsive Breakpoints & Adjustments
    ========================================================================== */
 @media (min-width: 768px) {
-  .desktop-sidebar {
+  html:not(.capacitor-native) .desktop-sidebar {
     display: flex;
   }
-  
-  .mobile-header {
+
+  html:not(.capacitor-native) .mobile-header {
     display: none;
   }
-  
-  .mobile-bottom-nav {
+
+  html:not(.capacitor-native) .mobile-bottom-nav {
     display: none;
   }
-  
-  .main-content {
+
+  html:not(.capacitor-native) .main-content {
     margin-left: var(--sidebar-width);
     padding: 32px 40px;
     width: auto;
     max-width: calc(100% - var(--sidebar-width));
   }
-  
+
   .tab-wrapper {
     max-width: 1000px;
     margin: 0 auto;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
 import Booking from './components/Booking';
@@ -8,6 +8,7 @@ import Login from './components/Login';
 import PatientSelect from './components/PatientSelect';
 import Profile from './components/Profile';
 import { apiService } from './services/api';
+import { initCapacitorMobile, registerAndroidBackHandler } from './mobile/capacitorInit';
 
 function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -25,12 +26,32 @@ function App() {
   });
 
   const [isGuest, setIsGuest] = useState(false);
+  const navStateRef = useRef({ isGuest, token, patient, activeTab });
+  navStateRef.current = { isGuest, token, patient, activeTab };
 
-  // Set up unauthorized callback to handle session expiration cleanly
+  // Khởi tạo Capacitor native shell & đăng ký nút Back phần cứng Android
   useEffect(() => {
+    initCapacitorMobile();
+    const unregisterBack = registerAndroidBackHandler(() => {
+      const state = navStateRef.current;
+      if (state.isGuest) {
+        setIsGuest(false);
+        return true;
+      }
+      if (state.token && state.patient && state.activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        return true;
+      }
+      return false;
+    });
+
     apiService.registerOnUnauthorized(() => {
       handleLogout();
     });
+
+    return () => {
+      unregisterBack();
+    };
   }, []);
 
   const handleLoginSuccess = (loginResult) => {

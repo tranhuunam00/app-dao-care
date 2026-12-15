@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DAO CARE</string>
+    <string name="title_activity_main">DAO CARE</string>
+    <string name="package_name">vn.daocare.patient</string>
+    <string name="custom_url_scheme">vn.daocare.patient</string>
+</resources>
