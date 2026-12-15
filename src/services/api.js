@@ -304,6 +304,17 @@ export const apiService = {
 
   // Visits / Medical history list
   getVisits: async (patientId) => {
-    return await apiFetch(`/visits?patientId=${encodeURIComponent(patientId)}`);
+    const list = await apiFetch(`/visits?patientId=${encodeURIComponent(patientId)}`);
+    // Lượt khám mới nhất lên đầu (Trang chủ / Sổ sức khỏe lấy phần tử đầu làm "chỉ số mới nhất")
+    return (Array.isArray(list) ? list : []).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // Phiếu chỉ định của một lượt khám (dịch vụ + kết quả). Trả null nếu lượt khám chưa có phiếu.
+  getVisitOrder: async (visitId) => {
+    try {
+      return await apiFetch(`/orders/by-visit/${encodeURIComponent(visitId)}`);
+    } catch {
+      return null;
+    }
   }
 };

@@ -18,6 +18,8 @@ export default function Booking({ setActiveTab, patient }) {
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedDoctorId, setSelectedDoctorId] = useState('any');
   const [date, setDate] = useState('');
+  // Khung giờ backend báo trùng (409) cho từng bác sĩ + ngày: key `${doctorId}|${date}|${time}`
+  const [fullSlots, setFullSlots] = useState(() => new Set());
   const [availableDates, setAvailableDates] = useState([]);
   const [time, setTime] = useState('08:30');
   const [symptoms, setSymptoms] = useState('');
@@ -257,6 +259,9 @@ export default function Booking({ setActiveTab, patient }) {
       }, patient ? 900 : 1800);
     } catch (e) {
       console.error(e);
+      if (e.status === 409 && appointmentDto.doctorId) {
+        setFullSlots((prev) => new Set(prev).add(`${appointmentDto.doctorId}|${date}|${time}`));
+      }
       setSubmitError(e.message || 'Có lỗi xảy ra khi gửi lịch hẹn lên hệ thống. Vui lòng thử lại sau.');
     } finally {
       setIsSubmitting(false);
@@ -497,7 +502,8 @@ export default function Booking({ setActiveTab, patient }) {
               <label className="form-label">Chọn khung giờ khám</label>
               <div className="time-slots-grid">
                 {TIME_SLOTS.map((slotTime) => {
-                  const isPast = isTimeSlotPast(slotTime);
+                  const isFull = fullSlots.has(`${selectedDoctorId}|${date}|${slotTime}`);
+                  const isPast = isTimeSlotPast(slotTime) || isFull;
                   return (
                     <label 
                       key={slotTime} 
@@ -513,7 +519,7 @@ export default function Booking({ setActiveTab, patient }) {
                         className="hidden-input"
                       />
                       <span className="time-text">{slotTime}</span>
-                      <span className="slot-status">{isPast ? 'Đã qua' : 'Còn chỗ'}</span>
+                      <span className="slot-status">{isFull ? 'Đã kín' : isPast ? 'Đã qua' : 'Còn chỗ'}</span>
                     </label>
                   );
                 })}

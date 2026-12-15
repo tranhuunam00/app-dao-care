@@ -8,6 +8,22 @@ export default function Records({ patient }) {
   const [visits, setVisits] = useState([]);
   const [filter, setFilter] = useState('all');
   const [isLoading, setIsLoading] = useState(true);
+  const [visitOrder, setVisitOrder] = useState(null);
+
+  // Mở một lượt khám → tải phiếu chỉ định để hiện kết quả từng dịch vụ (xét nghiệm, chẩn đoán hình ảnh...)
+  useEffect(() => {
+    if (!selectedVisit?.id) return;
+    let cancelled = false;
+    apiService.getVisitOrder(selectedVisit.id).then((o) => {
+      if (!cancelled) setVisitOrder(o);
+    });
+    return () => {
+      cancelled = true;
+      setVisitOrder(null);
+    };
+  }, [selectedVisit]);
+
+  const resultItems = (visitOrder?.items || []).filter((i) => i.status !== 'CANCELLED');
 
   useEffect(() => {
     if (!patient?.id) return;
@@ -211,6 +227,34 @@ export default function Records({ patient }) {
                       </tr>
                     </tbody>
                   </table>
+                </div>
+              </div>
+
+              {/* Kết quả dịch vụ / cận lâm sàng */}
+              <div className="sheet-section">
+                <h4 className="section-title-bar">Kết quả dịch vụ</h4>
+                <div className="meds-list">
+                  {resultItems.length > 0 ? (
+                    resultItems.map((item, index) => {
+                      const hasResult = item.status === 'COMPLETED' && item.resultStatus === 'COMPLETED';
+                      return (
+                        <div key={item.id} className="med-item">
+                          <div className="med-left">
+                            <div className="med-number">{index + 1}</div>
+                            <div>
+                              <span className="med-name">{item.service?.name || 'Dịch vụ'}</span>
+                              <p className="med-instruction">
+                                {hasResult ? item.resultNotes || 'Đã thực hiện' : 'Chưa có kết quả'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="med-qty">{hasResult ? 'Đã có KQ' : 'Đang chờ'}</span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="light-text">Chưa có dịch vụ nào cho lượt khám này.</p>
+                  )}
                 </div>
               </div>
 
