@@ -239,3 +239,30 @@
   padding: 10px 16px;
   border-radius: 10px;
 }
+
+@media (max-width: 480px) {
+  .patient-select-container {
+    padding: 12px;
+    align-items: flex-start;
+  }
+
+  .patient-select-card {
+    padding: 20px 16px;
+    border-radius: 20px;
+    max-height: none;
+  }
+
+  .patient-card-item {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .patient-code-badge {
+    white-space: nowrap;
+  }
+
+  .patient-card-contact {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+}

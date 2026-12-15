@@ -6,16 +6,27 @@ const PATIENT_REFRESH_TOKEN_KEY = 'patient_refresh_token';
 const PATIENT_PROFILES_KEY = 'patient_profiles';
 const SELECTED_PATIENT_KEY = 'selected_patient';
 
-// Convert YYYY-MM-DD to DD/MM/YYYY
+// Convert YYYY-MM-DD / ISO timestamp / Date to DD/MM/YYYY
 export function formatDbDateToDisplay(dbDate) {
   if (!dbDate) return '';
-  // Handle full ISO strings just in case
-  const dateOnly = dbDate.includes('T') ? dbDate.split('T')[0] : dbDate;
-  const parts = dateOnly.split('-');
-  if (parts.length === 3) {
+  if (dbDate instanceof Date) {
+    if (Number.isNaN(dbDate.getTime())) return '';
+    const d = String(dbDate.getDate()).padStart(2, '0');
+    const m = String(dbDate.getMonth() + 1).padStart(2, '0');
+    return `${d}/${m}/${dbDate.getFullYear()}`;
+  }
+  const str = String(dbDate);
+  if (/^\d{4}-\d{2}-\d{2}/.test(str) && !str.includes('T')) {
+    const parts = str.split('-');
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
-  return dbDate;
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    const d = String(parsed.getDate()).padStart(2, '0');
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    return `${d}/${m}/${parsed.getFullYear()}`;
+  }
+  return str;
 }
 
 // Convert DD/MM/YYYY to YYYY-MM-DD
@@ -193,6 +204,14 @@ export const apiService = {
   createAppointment: async (appointmentDto) => {
     return await apiFetch('/appointments', {
       method: 'POST',
+      body: JSON.stringify(appointmentDto),
+    });
+  },
+
+  // Update appointment (e.g. patient cancels BOOKED/CONFIRMED appointment)
+  updateAppointment: async (id, appointmentDto) => {
+    return await apiFetch(`/appointments/${id}`, {
+      method: 'PUT',
       body: JSON.stringify(appointmentDto),
     });
   },

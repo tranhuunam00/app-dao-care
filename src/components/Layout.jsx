@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Home, Calendar, FileText, Heart, Bell, LogOut, User } from 'lucide-react';
+import { Activity, Home, Calendar, FileText, Heart, LogOut, User } from 'lucide-react';
 import './Layout.css';
 
 export default function Layout({ activeTab, setActiveTab, patient, onLogout, children }) {
@@ -82,10 +82,6 @@ export default function Layout({ activeTab, setActiveTab, patient, onLogout, chi
           <span className="brand-title-mini">DAO CARE</span>
         </div>
         <div className="header-actions">
-          <button className="notification-trigger" aria-label="Thông báo">
-            <Bell size={18} />
-            <span className="notification-dot"></span>
-          </button>
           <button className="notification-trigger" onClick={onLogout} aria-label="Đăng xuất" style={{ color: 'var(--color-rose)' }}>
             <LogOut size={18} />
           </button>

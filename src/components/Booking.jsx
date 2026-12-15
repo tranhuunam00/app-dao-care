@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, MapPin, Check, Info, User, ChevronDown, ChevronUp } from 'lucide-react';
-import { apiService } from '../services/api';
+import { Calendar, Clock, MapPin, Check, Info, User, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Booking.css';
+
+const TIME_SLOTS = ['08:30', '09:00', '09:30', '10:00', '14:00', '14:30', '15:00', '15:30'];
 
 export default function Booking({ setActiveTab, patient }) {
   // Data fetched from backend
@@ -27,14 +29,18 @@ export default function Booking({ setActiveTab, patient }) {
   const [showOptional, setShowOptional] = useState(false);
   
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [submitSuccess, setSubmitSuccess] = useState('');
 
   // Fetch initial metadata from backend
   useEffect(() => {
-    // 1. Fetch branches
+    // 1. Fetch active branches only
     apiService.getBranches()
       .then(data => {
-        setBranchesList(data);
-        if (data.length > 0) setSelectedBranchId(data[0].id);
+        const activeBranches = (data || []).filter(b => b.isActive !== false);
+        const list = activeBranches.length > 0 ? activeBranches : (data || []);
+        setBranchesList(list);
+        if (list.length > 0) setSelectedBranchId(list[0].id);
       })
       .catch(err => console.error(err));
 
@@ -76,7 +82,10 @@ export default function Booking({ setActiveTab, patient }) {
     
     setAvailableDates(dates);
     if (dates.length > 0) {
-      setDate(dates[0].value);
+      const now = new Date();
+      const firstDateStr = dates[0].value;
+      const hasTodaySlot = TIME_SLOTS.some(s => new Date(`${firstDateStr}T${s}:00`) >= now);
+      setDate(hasTodaySlot || dates.length < 2 ? firstDateStr : dates[1].value);
     }
   }, []);
 
@@ -109,10 +118,9 @@ export default function Booking({ setActiveTab, patient }) {
   // Set default time to the first available slot that has not passed
   useEffect(() => {
     if (!date) return;
-    const slots = ['08:30', '09:00', '09:30', '14:00', '14:30'];
     const now = new Date();
-    
-    const availableSlot = slots.find(slotTime => {
+
+    const availableSlot = TIME_SLOTS.find(slotTime => {
       try {
         const slotDateTime = new Date(`${date}T${slotTime}:00`);
         return slotDateTime >= now;
@@ -146,15 +154,18 @@ export default function Booking({ setActiveTab, patient }) {
   };
 
   const handleSubmit = async () => {
+    setSubmitError('');
+    setSubmitSuccess('');
+
     if ((patient && !patient.id) || !selectedBranchId) {
-      alert('Lỗi: Thiếu thông tin bệnh nhân hoặc chi nhánh.');
+      setSubmitError('Thiếu thông tin bệnh nhân hoặc cơ sở phòng khám.');
       return;
     }
 
     let parsedDob = undefined;
     if (!patient) {
       if (!patientFullName.trim()) {
-        alert('Vui lòng nhập Họ và tên bệnh nhân.');
+        setSubmitError('Vui lòng nhập Họ và tên bệnh nhân.');
         document.getElementById('patientFullName')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         document.getElementById('patientFullName')?.focus();
         return;
@@ -164,18 +175,25 @@ export default function Booking({ setActiveTab, patient }) {
         const dobVal = patientDobDisplay.trim();
         const dobRegex = /^(\d{2})\/(\d{2})\/(\d{4})$/;
         if (!dobRegex.test(dobVal)) {
-          alert('Ngày sinh không hợp lệ. Vui lòng nhập theo định dạng dd/mm/yyyy.');
+          setSubmitError('Ngày sinh không hợp lệ. Vui lòng nhập theo định dạng dd/mm/yyyy.');
           document.getElementById('patientDob')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           document.getElementById('patientDob')?.focus();
           return;
         }
         const [, d, m, y] = dobRegex.exec(dobVal);
-        const day = parseInt(d);
-        const month = parseInt(m);
-        const year = parseInt(y);
-        const parsedDate = new Date(`${year}-${month}-${day}`);
-        if (isNaN(parsedDate.getTime()) || day > 31 || month > 12 || year < 1900 || year > new Date().getFullYear()) {
-          alert('Ngày sinh không tồn tại hoặc không hợp lệ.');
+        const day = parseInt(d, 10);
+        const month = parseInt(m, 10);
+        const year = parseInt(y, 10);
+        const parsedDate = new Date(year, month - 1, day);
+        if (
+          Number.isNaN(parsedDate.getTime()) ||
+          parsedDate.getFullYear() !== year ||
+          parsedDate.getMonth() !== month - 1 ||
+          parsedDate.getDate() !== day ||
+          year < 1900 ||
+          year > new Date().getFullYear()
+        ) {
+          setSubmitError('Ngày sinh không tồn tại hoặc không hợp lệ.');
           document.getElementById('patientDob')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           document.getElementById('patientDob')?.focus();
           return;
@@ -185,21 +203,22 @@ export default function Booking({ setActiveTab, patient }) {
     }
 
     if (!phone.trim()) {
-      alert('Vui lòng nhập số điện thoại liên hệ.');
+      setSubmitError('Vui lòng nhập số điện thoại liên hệ.');
       document.getElementById('bookingPhone')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       document.getElementById('bookingPhone')?.focus();
       return;
     }
 
     if (!symptoms.trim()) {
-      alert('Vui lòng nhập lý do đi khám hoặc triệu chứng.');
+      setSubmitError('Vui lòng nhập lý do đi khám hoặc triệu chứng.');
       document.getElementById('symptoms')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       document.getElementById('symptoms')?.focus();
       return;
     }
 
     if (!time) {
-      alert('Khung giờ này đã trôi qua. Vui lòng chọn một khung giờ khám khác khả dụng.');
+      setShowOptional(true);
+      setSubmitError('Các khung giờ hôm nay đã trôi qua. Vui lòng chọn ngày hoặc khung giờ khám khác khả dụng.');
       return;
     }
 
@@ -230,13 +249,15 @@ export default function Booking({ setActiveTab, patient }) {
     };
 
     try {
-      await apiService.createAppointment(appointmentDto);
-
-      alert('Đăng ký lịch hẹn khám thành công! Lịch khám của bạn đang được phòng khám phê duyệt.');
-      setActiveTab('dashboard');
+      const created = await apiService.createAppointment(appointmentDto);
+      const codeSuffix = created?.appointmentCode ? ` (Mã lịch hẹn: ${created.appointmentCode})` : '';
+      setSubmitSuccess(`Đăng ký lịch hẹn thành công${codeSuffix}! Phòng khám sẽ xác nhận lịch của bạn.`);
+      setTimeout(() => {
+        setActiveTab('dashboard');
+      }, patient ? 900 : 1800);
     } catch (e) {
       console.error(e);
-      alert('Có lỗi xảy ra khi gửi lịch hẹn lên hệ thống. Vui lòng thử lại sau.');
+      setSubmitError(e.message || 'Có lỗi xảy ra khi gửi lịch hẹn lên hệ thống. Vui lòng thử lại sau.');
     } finally {
       setIsSubmitting(false);
     }
@@ -260,8 +281,7 @@ export default function Booking({ setActiveTab, patient }) {
 
   const getFormattedDate = (dateStr) => {
     if (!dateStr) return '';
-    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-    return new Date(dateStr).toLocaleDateString('vi-VN', options);
+    return formatDbDateToDisplay(dateStr);
   };
 
   return (
@@ -343,22 +363,27 @@ export default function Booking({ setActiveTab, patient }) {
                 <div className="option-details">
                   <span className="option-title">{b.name}</span>
                   <p className="option-desc">
-                    {b.googleMapUrl ? (
-                      <a 
-                        href={b.googleMapUrl} 
-                        target="_blank" 
-                        rel="noopener noreferrer" 
-                        className="map-link"
-                        onClick={(e) => e.stopPropagation()} 
-                        style={{ color: '#10b981', textDecoration: 'underline', fontWeight: '500' }}
-                      >
-                        {b.addressDetail ? `${b.addressDetail}, ${b.province || ''}` : 'Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội'}
-                      </a>
-                    ) : (
-                      b.addressDetail ? `${b.addressDetail}, ${b.province || ''}` : 'Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội'
-                    )}
+                    {(() => {
+                      const addr = [b.addressDetail, b.province].filter(Boolean).join(', ') || 'Đang cập nhật địa chỉ';
+                      return b.googleMapUrl ? (
+                        <a
+                          href={b.googleMapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="map-link"
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ color: '#10b981', textDecoration: 'underline', fontWeight: '500' }}
+                        >
+                          {addr}
+                        </a>
+                      ) : addr;
+                    })()}
                   </p>
-                  <span className="badge badge-green flex-align gap-1"><MapPin size={10} /> Chi nhánh chính - Có bãi đỗ xe</span>
+                  <span className="badge badge-green flex-align gap-1">
+                    <MapPin size={10} />
+                    {b.isMainBranch ? 'Chi nhánh chính' : 'Cơ sở phòng khám'}
+                    {b.hotline ? ` • ${b.hotline}` : ''}
+                  </span>
                 </div>
               </label>
             ))}
@@ -471,7 +496,7 @@ export default function Booking({ setActiveTab, patient }) {
             <div className="form-group">
               <label className="form-label">Chọn khung giờ khám</label>
               <div className="time-slots-grid">
-                {['08:30', '09:00', '09:30', '14:00', '14:30'].map((slotTime) => {
+                {TIME_SLOTS.map((slotTime) => {
                   const isPast = isTimeSlotPast(slotTime);
                   return (
                     <label 
@@ -494,6 +519,20 @@ export default function Booking({ setActiveTab, patient }) {
                 })}
               </div>
             </div>
+          </div>
+        )}
+
+        {submitError && (
+          <div className="booking-feedback booking-feedback-error">
+            <AlertCircle size={16} />
+            <span>{submitError}</span>
+          </div>
+        )}
+
+        {submitSuccess && (
+          <div className="booking-feedback booking-feedback-success">
+            <Check size={16} />
+            <span>{submitSuccess}</span>
           </div>
         )}
 

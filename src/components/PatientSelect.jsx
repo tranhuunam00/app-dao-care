@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, Search, LogOut, ArrowRight, Activity, Calendar } from 'lucide-react';
-import { apiService } from '../services/api';
+import { apiService, formatDbDateToDisplay } from '../services/api';
 import './PatientSelect.css';
 
 export default function PatientSelect({ onPatientSelect, onLogout }) {
@@ -42,25 +42,24 @@ export default function PatientSelect({ onPatientSelect, onLogout }) {
   });
 
   const getAge = (dobString) => {
-    if (!dobString) return '';
-    try {
-      const birth = new Date(dobString);
-      const now = new Date();
-      return now.getFullYear() - birth.getFullYear();
-    } catch (e) {
-      return '';
-    }
+    if (!dobString) return '--';
+    const birth = new Date(dobString);
+    if (Number.isNaN(birth.getTime())) return '--';
+    const now = new Date();
+    let age = now.getFullYear() - birth.getFullYear();
+    const m = now.getMonth() - birth.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age -= 1;
+    return Math.max(0, age);
   };
 
-  const getFormattedDob = (dobString) => {
-    if (!dobString) return '';
-    try {
-      const d = new Date(dobString);
-      return d.toLocaleDateString('vi-VN');
-    } catch (e) {
-      return dobString;
-    }
+  const formatGender = (gender) => {
+    if (gender === 'MALE') return 'Nam';
+    if (gender === 'FEMALE') return 'Nữ';
+    if (gender === 'OTHER') return 'Khác';
+    return 'Chưa rõ';
   };
+
+  const getFormattedDob = (dobString) => formatDbDateToDisplay(dobString);
 
   return (
     <div className="patient-select-container">
@@ -80,7 +79,7 @@ export default function PatientSelect({ onPatientSelect, onLogout }) {
           <Search size={18} className="search-icon" />
           <input
             type="text"
-            placeholder="Tìm kiếm theo Tên, Số điện thoại hoặc Mã số..."
+            placeholder="Tìm theo tên, SĐT hoặc mã BN..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -104,7 +103,7 @@ export default function PatientSelect({ onPatientSelect, onLogout }) {
                     <div className="patient-card-meta">
                       <span className="patient-code-badge">{p.patientCode}</span>
                       <span className="patient-meta-text">
-                        {p.gender === 'MALE' ? 'Nam' : 'Nữ'} • {getAge(p.dob)} tuổi
+                        {formatGender(p.gender)} • {getAge(p.dob)} tuổi
                       </span>
                     </div>
                     <div className="patient-card-contact">

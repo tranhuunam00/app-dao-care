@@ -244,15 +244,58 @@
 
 .google-button-host {
   width: 100%;
+  max-width: 100%;
   min-height: 44px;
   display: flex;
   justify-content: center;
+  align-items: center;
 }
 
-.google-button-host > div,
-.google-button-host iframe {
-  width: 100% !important;
-  max-width: 356px !important;
+.guest-booking-cta {
+  min-height: 46px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.16);
+}
+
+.internal-login-toggle-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.internal-login-toggle {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-decoration: underline;
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
+.internal-login-toggle:hover {
+  color: var(--color-primary);
+}
+
+.internal-login-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
+}
+
+@media (max-width: 480px) {
+  .login-container {
+    padding: 12px;
+  }
+  .login-card {
+    padding: 28px 16px;
+    border-radius: 22px;
+  }
 }
 
 .google-loading-button {

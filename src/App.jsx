@@ -83,25 +83,23 @@ function App() {
 
   if (isGuest) {
     return (
-      <div className="guest-layout-wrapper" style={{ padding: '20px', minHeight: '100vh', backgroundColor: '#f7fafc' }}>
-        <div style={{ maxWidth: '800px', margin: '0 auto', backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '15px' }}>
-            <h2 style={{ margin: 0, color: '#2d3748', fontSize: '20px', fontWeight: 600 }}>Đặt Lịch Hẹn Khám Nhanh</h2>
-            <button 
-              type="button" 
+      <div className="guest-layout-wrapper" style={{ padding: '12px', minHeight: '100vh', backgroundColor: 'var(--color-bg)' }}>
+        <div style={{ maxWidth: '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 2px' }}>
+            <span style={{ fontWeight: 700, color: 'var(--color-primary)', fontSize: '0.95rem' }}>DAO CARE</span>
+            <button
+              type="button"
               onClick={() => setIsGuest(false)}
               style={{
-                backgroundColor: '#edf2f7',
-                color: '#4a5568',
-                border: 'none',
-                padding: '8px 16px',
-                borderRadius: '6px',
+                backgroundColor: '#fff',
+                color: '#334155',
+                border: '1px solid var(--color-border)',
+                padding: '8px 14px',
+                borderRadius: '10px',
                 cursor: 'pointer',
-                fontWeight: '500',
-                transition: 'background-color 0.2s'
+                fontWeight: 600,
+                fontSize: '0.82rem',
               }}
-              onMouseOver={(e) => e.target.style.backgroundColor = '#e2e8f0'}
-              onMouseOut={(e) => e.target.style.backgroundColor = '#edf2f7'}
             >
               Quay lại Đăng nhập
             </button>

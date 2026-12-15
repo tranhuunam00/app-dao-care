@@ -1,17 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, FileText, Heart, Phone, MapPin, Clock, QrCode, X, Activity, User, Droplet, ChevronRight } from 'lucide-react';
-import { apiService } from '../services/api';
+import { Calendar, FileText, Heart, Phone, MapPin, Clock, QrCode, X, Activity, User, ChevronRight } from 'lucide-react';
+import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Dashboard.css';
 
 export default function Dashboard({ setActiveTab, patient }) {
   const [showTicket, setShowTicket] = useState(false);
   const [upcomingAppointment, setUpcomingAppointment] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [appointmentFeedback, setAppointmentFeedback] = useState('');
   const [vitals, setVitals] = useState(null);
 
-  useEffect(() => {
+  const loadUpcoming = () => {
     if (!patient?.id) return;
-
-    // 1. Fetch appointments from backend
     apiService.getAppointments(patient.id)
       .then(apps => {
         const now = new Date();
@@ -19,11 +20,14 @@ export default function Dashboard({ setActiveTab, patient }) {
           .filter(app => {
             if (!['BOOKED', 'CONFIRMED', 'CHECKED_IN'].includes(app.status)) return false;
             try {
-              // Parse date and time in local format YYYY-MM-DDTHH:MM:00
-              const appDateTime = new Date(`${app.appointmentDate}T${app.startTime}:00`);
-              return appDateTime > now;
+              const endOrStart = app.endTime || app.startTime || '23:59';
+              const appDateTime = new Date(`${app.appointmentDate}T${endOrStart}:00`);
+              const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+              return app.status === 'CHECKED_IN'
+                ? app.appointmentDate >= todayStr
+                : appDateTime >= now;
             } catch (e) {
-              return true; // Fallback to showing if parsing fails
+              return true;
             }
           })
           .sort((a, b) => {
@@ -36,35 +40,41 @@ export default function Dashboard({ setActiveTab, patient }) {
             }
           });
 
-        if (upcomingApps.length > 0) {
-          setUpcomingAppointment(upcomingApps[0]);
-        } else {
-          setUpcomingAppointment(null);
-        }
+        setUpcomingAppointment(upcomingApps.length > 0 ? upcomingApps[0] : null);
       })
       .catch(err => console.error('Failed to load appointments from backend:', err));
+  };
+
+  useEffect(() => {
+    if (!patient?.id) return;
+    setConfirmCancel(false);
+    setAppointmentFeedback('');
+    loadUpcoming();
 
     // 2. Fetch visits to get latest vitals
     apiService.getVisits(patient.id)
       .then(visits => {
         if (visits && visits.length > 0) {
-          // Find the latest visit with any vitals
-          const latestVisit = visits[0];
-          
+          const latestVisit =
+            visits.find(v => v.bloodPressure || v.pulse || v.weight || v.height || v.temperature) ||
+            visits[0];
+
           const weight = latestVisit.weight;
+          const height = latestVisit.height;
           const bloodPressure = latestVisit.bloodPressure;
           const pulse = latestVisit.pulse;
-          
+
           if (weight || bloodPressure || pulse) {
             let bmi = '--';
-            if (weight) {
-              bmi = (weight / (1.74 * 1.74)).toFixed(1);
+            if (weight && height && Number(height) > 0) {
+              const hMeters = Number(height) / 100;
+              bmi = (Number(weight) / (hMeters * hMeters)).toFixed(1);
             }
             setVitals({
               bloodPressure: bloodPressure || '--',
               pulse: pulse || '--',
               weight: weight || '--',
-              bmi: bmi
+              bmi,
             });
           } else {
             setVitals(null);
@@ -88,22 +98,38 @@ export default function Dashboard({ setActiveTab, patient }) {
   };
 
   const getAge = (dobString) => {
-    if (!dobString) return '28';
-    try {
-      const birth = new Date(dobString);
-      const now = new Date();
-      return now.getFullYear() - birth.getFullYear();
-    } catch (e) {
-      return '28';
-    }
+    if (!dobString) return '--';
+    const birth = new Date(dobString);
+    if (Number.isNaN(birth.getTime())) return '--';
+    const now = new Date();
+    let age = now.getFullYear() - birth.getFullYear();
+    const m = now.getMonth() - birth.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age -= 1;
+    return Math.max(0, age);
   };
 
-  const getFormattedDate = (dateStr) => {
-    if (!dateStr) return '';
+  const formatGender = (g) => {
+    if (g === 'MALE') return 'Nam';
+    if (g === 'FEMALE') return 'Nữ';
+    if (g === 'OTHER') return 'Khác';
+    return 'Chưa rõ';
+  };
+
+  const getFormattedDate = (dateStr) => formatDbDateToDisplay(dateStr);
+
+  const handleCancelAppointment = async () => {
+    if (!upcomingAppointment) return;
+    setCancelling(true);
+    setAppointmentFeedback('');
     try {
-      return new Date(dateStr).toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    } catch (e) {
-      return dateStr;
+      await apiService.updateAppointment(upcomingAppointment.id, { status: 'CANCELLED' });
+      setConfirmCancel(false);
+      setAppointmentFeedback('Đã hủy lịch hẹn thành công.');
+      loadUpcoming();
+    } catch (err) {
+      setAppointmentFeedback(err?.message || 'Không thể hủy lịch hẹn. Vui lòng liên hệ hotline phòng khám.');
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -120,8 +146,10 @@ export default function Dashboard({ setActiveTab, patient }) {
             <h2 className="banner-title">Xin chào, {patient?.fullName || 'Bệnh nhân'}!</h2>
             <p className="banner-mrn">Mã số hồ sơ (MRN): <span className="font-mono font-bold text-white">{patient?.patientCode || 'Chưa cập nhật'}</span></p>
             <div className="banner-meta">
-              <span className="meta-item"><User size={14} /> {patient?.gender === 'MALE' ? 'Nam' : 'Nữ'}, {getAge(patient?.dob)} tuổi</span>
-              <span className="meta-item"><Droplet size={14} /> Nhóm máu: O+</span>
+              <span className="meta-item"><User size={14} /> {formatGender(patient?.gender)}, {getAge(patient?.dob)} tuổi</span>
+              {patient?.dob && (
+                <span className="meta-item"><Calendar size={14} /> NS: {formatDbDateToDisplay(patient.dob)}</span>
+              )}
             </div>
           </div>
           
@@ -147,7 +175,7 @@ export default function Dashboard({ setActiveTab, patient }) {
           </div>
           <div className="quick-btn-info">
             <h3 className="quick-btn-title">Đặt lịch khám</h3>
-            <p className="quick-btn-desc">Đăng ký chỉ với 4 bước</p>
+            <p className="quick-btn-desc">Đăng ký khám nhanh chóng</p>
           </div>
         </button>
 
@@ -212,10 +240,10 @@ export default function Dashboard({ setActiveTab, patient }) {
                       rel="noopener noreferrer" 
                       style={{ color: '#10b981', textDecoration: 'underline' }}
                     >
-                      {upcomingAppointment.branch?.name || 'Chi nhánh DAO CARE Hà Nội'}
+                      {upcomingAppointment.branch?.name || 'Phòng khám DAO CARE'}
                     </a>
                   ) : (
-                    <span>{upcomingAppointment.branch?.name || 'Chi nhánh DAO CARE Hà Nội'}</span>
+                    <span>{upcomingAppointment.branch?.name || 'Phòng khám DAO CARE'}</span>
                   )}
                 </div>
               </div>
@@ -234,14 +262,32 @@ export default function Dashboard({ setActiveTab, patient }) {
             </div>
           </div>
 
+          {appointmentFeedback && (
+            <p style={{ fontSize: '0.8rem', color: 'var(--color-primary-hover)', marginBottom: '8px', fontWeight: 600 }}>
+              {appointmentFeedback}
+            </p>
+          )}
           <div className="appointment-actions flex-gap-3">
             <button onClick={() => setShowTicket(true)} className="btn btn-primary flex-center gap-2 flex-1">
               <QrCode size={16} />
               <span>Xem vé điện tử</span>
             </button>
-            <button onClick={() => alert('Yêu cầu hủy lịch hẹn đã được gửi. Phòng khám sẽ sớm xác nhận qua điện thoại.')} className="btn btn-muted">
-              Hủy lịch
-            </button>
+            {upcomingAppointment.status !== 'CHECKED_IN' && (
+              confirmCancel ? (
+                <>
+                  <button onClick={handleCancelAppointment} disabled={cancelling} className="btn btn-muted" style={{ color: '#be123c' }}>
+                    {cancelling ? 'Đang hủy...' : 'Xác nhận hủy'}
+                  </button>
+                  <button onClick={() => setConfirmCancel(false)} disabled={cancelling} className="btn btn-muted">
+                    Giữ lại
+                  </button>
+                </>
+              ) : (
+                <button onClick={() => setConfirmCancel(true)} className="btn btn-muted">
+                  Hủy lịch
+                </button>
+              )
+            )}
           </div>
         </div>
       ) : (

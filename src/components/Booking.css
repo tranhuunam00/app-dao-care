@@ -117,9 +117,15 @@
 }
 
 .options-column {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .options-column {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 /* Radio button hidden card pattern */
@@ -633,4 +639,27 @@
   color: var(--color-text-light);
   cursor: not-allowed;
   box-shadow: none;
+}
+
+.booking-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.booking-feedback-error {
+  background-color: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+}
+
+.booking-feedback-success {
+  background-color: var(--color-primary-light);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary-hover);
 }

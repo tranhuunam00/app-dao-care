@@ -10,8 +10,9 @@ const GOOGLE_CLIENT_ID =
 
 export default function Login({ onLoginSuccess, onGuestBooking }) {
   const [isRegistering, setIsRegistering] = useState(false);
-  const [email, setEmail] = useState('admin@hisdaocare.com');
-  const [password, setPassword] = useState('Admin@HIS2026!');
+  const [showInternalLogin, setShowInternalLogin] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
@@ -63,14 +64,16 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
       });
 
       googleButtonRef.current.innerHTML = '';
+      const containerWidth = googleButtonRef.current.clientWidth || 316;
+      const buttonWidth = Math.max(220, Math.min(316, Math.floor(containerWidth) - 4));
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: 'outline',
         size: 'large',
         type: 'standard',
         shape: 'rectangular',
-        text: 'continue_with',
+        text: buttonWidth < 300 ? 'signin_with' : 'continue_with',
         logo_alignment: 'left',
-        width: Math.min(356, googleButtonRef.current.clientWidth || 356),
+        width: buttonWidth,
       });
       setGoogleReady(true);
     };
@@ -181,8 +184,18 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
 
         {!isRegistering ? (
           <form onSubmit={handleSubmit} className="login-form">
-            <div className="login-divider first-divider">
-              <span>Đăng nhập bệnh nhân</span>
+            <button
+              type="button"
+              className="btn btn-primary w-full guest-booking-cta"
+              onClick={onGuestBooking}
+              disabled={loading}
+            >
+              <span>Đặt lịch nhanh không cần đăng nhập</span>
+              <ArrowRight size={16} />
+            </button>
+
+            <div className="login-divider">
+              <span>Hoặc đăng nhập bệnh nhân</span>
             </div>
 
             <div className="google-button-shell">
@@ -194,82 +207,66 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
               )}
             </div>
 
-            <div className="login-divider">
-              <span>Tài khoản hệ thống</span>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="email">Email tài khoản</label>
-              <input
-                type="email"
-                id="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nhanvien@hisdaocare.com"
-                disabled={loading}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="password">Mật khẩu</label>
-              <input
-                type="password"
-                id="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                disabled={loading}
-              />
-            </div>
-
-            <div className="test-credential-badge">
-              <span className="badge-tag">DEV</span>
-              <p className="badge-desc">Chỉ dùng cho tài khoản nội bộ khi cần kiểm thử dữ liệu hệ thống.</p>
-            </div>
-
-            <button type="submit" className="btn btn-primary login-submit-btn w-full" disabled={loading}>
-              {loading ? (
-                <span className="spinner">Đang xác thực...</span>
-              ) : (
-                <>
-                  <span>Đăng Nhập</span>
-                  <ArrowRight size={16} />
-                </>
-              )}
-            </button>
-
-            <div className="toggle-auth-view">
-              <span>Chưa có hồ sơ? </span>
-              <button type="button" className="toggle-link-btn" onClick={() => setIsRegistering(true)} disabled={loading}>
-                Đăng ký hồ sơ ngay
-              </button>
-            </div>
-
-            <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div className="internal-login-toggle-wrap">
               <button
                 type="button"
-                className="btn btn-secondary w-full"
-                onClick={onGuestBooking}
-                disabled={loading}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  backgroundColor: '#edf2f7',
-                  color: '#4a5568',
-                  border: '1px solid #cbd5e0',
-                  borderRadius: '8px',
-                  padding: '10px 16px',
-                  fontSize: '14px',
-                  fontWeight: '600',
-                  cursor: 'pointer',
-                  transition: 'background-color 0.2s',
-                }}
+                className="internal-login-toggle"
+                onClick={() => setShowInternalLogin((v) => !v)}
               >
-                <span>Đặt lịch nhanh không cần đăng nhập</span>
+                {showInternalLogin ? 'Ẩn đăng nhập tài khoản hệ thống' : 'Đăng nhập tài khoản hệ thống (DEV / Nhân viên)'}
               </button>
             </div>
+
+            {showInternalLogin && (
+              <div className="internal-login-panel">
+                <div className="form-group">
+                  <label htmlFor="email">Email tài khoản</label>
+                  <input
+                    type="email"
+                    id="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nhanvien@hisdaocare.com"
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="password">Mật khẩu</label>
+                  <input
+                    type="password"
+                    id="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="test-credential-badge">
+                  <span className="badge-tag">DEV</span>
+                  <p className="badge-desc">Dành cho tài khoản nội bộ hoặc kiểm thử dữ liệu hệ thống.</p>
+                </div>
+
+                <button type="submit" className="btn btn-primary login-submit-btn w-full" disabled={loading}>
+                  {loading ? (
+                    <span className="spinner">Đang xác thực...</span>
+                  ) : (
+                    <>
+                      <span>Đăng Nhập</span>
+                      <ArrowRight size={16} />
+                    </>
+                  )}
+                </button>
+
+                <div className="toggle-auth-view">
+                  <span>Tạo hồ sơ test mới? </span>
+                  <button type="button" className="toggle-link-btn" onClick={() => setIsRegistering(true)} disabled={loading}>
+                    Đăng ký hồ sơ ngay
+                  </button>
+                </div>
+              </div>
+            )}
           </form>
         ) : (
           <form onSubmit={handleRegister} className="login-form">

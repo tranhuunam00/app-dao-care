@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { PlusCircle, BellRing, Pill, Check } from 'lucide-react';
-import { apiService } from '../services/api';
+import { BellRing, Pill, Check } from 'lucide-react';
+import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Health.css';
 
 export default function Health({ patient }) {
   const [selectedMetric, setSelectedMetric] = useState('huyết áp');
+  const [timeRange, setTimeRange] = useState('30');
   const [visitsData, setVisitsData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -38,29 +39,29 @@ export default function Health({ patient }) {
           }
 
           setMetricsInfo({
-            'huyết áp': { 
-              value: latest.bloodPressure || '--', 
-              unit: 'mmHg', 
-              date: new Date(latest.createdAt).toLocaleDateString('vi-VN'), 
+            'huyết áp': {
+              value: latest.bloodPressure || '--',
+              unit: 'mmHg',
+              date: latest.bloodPressure ? formatDbDateToDisplay(latest.createdAt) : 'Chưa có',
               status: latest.bloodPressure ? 'Đã đo' : 'Chưa có dữ liệu'
             },
-            'nhịp tim': { 
-              value: latest.pulse?.toString() || '--', 
-              unit: 'bpm', 
-              date: new Date(latest.createdAt).toLocaleDateString('vi-VN'), 
+            'nhịp tim': {
+              value: latest.pulse?.toString() || '--',
+              unit: 'bpm',
+              date: latest.pulse ? formatDbDateToDisplay(latest.createdAt) : 'Chưa có',
               status: latest.pulse ? 'Đã đo' : 'Chưa có dữ liệu'
             },
-            'cân nặng': { 
-              value: weightVal.toString(), 
-              unit: 'kg', 
-              date: new Date(latest.createdAt).toLocaleDateString('vi-VN'), 
-              status: bmiStatus 
+            'cân nặng': {
+              value: weightVal.toString(),
+              unit: 'kg',
+              date: latest.weight ? formatDbDateToDisplay(latest.createdAt) : 'Chưa có',
+              status: bmiStatus
             },
-            'đường huyết': { 
-              value: '--', 
-              unit: 'mmol/L', 
-              date: 'Chưa có', 
-              status: 'Chưa có dữ liệu' 
+            'đường huyết': {
+              value: '--',
+              unit: 'mmol/L',
+              date: 'Chưa có',
+              status: 'Chưa có dữ liệu'
             }
           });
         } else {
@@ -85,43 +86,58 @@ export default function Health({ patient }) {
     ));
   };
 
-  // Helper to parse systolic/diastolic blood pressure strings
-  const getBpCoordinates = () => {
-    // Chỉ vẽ các lượt khám có đo huyết áp thật (không dùng số liệu mẫu)
-    const measured = visitsData.filter(v => /^\d+\/\d+$/.test((v.bloodPressure || '').trim()));
-    if (measured.length === 0) {
-      return { systolicPoints: [], diastolicPoints: [], dates: [] };
-    }
-
-    // Take up to 7 visits (in reverse order to show cronological left-to-right)
-    const recentVisits = [...measured].slice(0, 7).reverse();
-    const dates = [];
-    const systolicPoints = [];
-    const diastolicPoints = [];
+  // Helper to build chart coordinates cleanly for the active metric and time window
+  const getChartData = () => {
+    const daysLimit = timeRange === 'all' ? null : Number(timeRange);
+    const cutoff = daysLimit ? Date.now() - daysLimit * 24 * 60 * 60 * 1000 : null;
+    const withinRange = visitsData.filter(v => !cutoff || new Date(v.createdAt).getTime() >= cutoff);
 
     const startX = 60;
-    const gapX = 68; // (470-60)/6
+    const endX = 468;
+    const topY = 20;
+    const bottomY = 130;
 
-    recentVisits.forEach((v, index) => {
-      const dateLabel = new Date(v.createdAt).toLocaleDateString('vi-VN', { month: '2-digit', day: '2-digit' });
-      dates.push(dateLabel);
+    const mapPoints = (items, getYValues, minV, maxV) => {
+      if (items.length === 0) return { primaryPoints: [], secondaryPoints: [], dates: [], scaleLabels: [140, 115, 90, 60] };
+      const recent = [...items].slice(0, 7).reverse();
+      const stepX = recent.length > 1 ? (endX - startX) / (recent.length - 1) : 0;
+      const span = Math.max(1, maxV - minV);
+      const toY = (val) => Math.max(topY, Math.min(bottomY, bottomY - ((val - minV) / span) * (bottomY - topY)));
 
-      const [sys, dia] = v.bloodPressure.trim().split('/').map(n => parseInt(n, 10));
+      const primaryPoints = [];
+      const secondaryPoints = [];
+      const dates = [];
+      recent.forEach((v, idx) => {
+        const x = recent.length === 1 ? (startX + endX) / 2 : startX + idx * stepX;
+        const d = formatDbDateToDisplay(v.createdAt).slice(0, 5);
+        dates.push(d);
+        const [p1, p2] = getYValues(v);
+        primaryPoints.push([x, toY(p1), p1]);
+        if (p2 != null) secondaryPoints.push([x, toY(p2), p2]);
+      });
 
-      // Map BP values to SVG Y coordinate (height 150)
-      // Y = 130 - (Value - 60) * (110 / 80)
-      const sysY = 130 - (sys - 60) * 1.375;
-      const diaY = 130 - (dia - 60) * 1.375;
+      const stepVal = (maxV - minV) / 3;
+      const scaleLabels = [maxV, maxV - stepVal, minV + stepVal, minV].map(n => Math.round(n));
+      return { primaryPoints, secondaryPoints, dates, scaleLabels };
+    };
 
-      const x = startX + index * gapX;
-      systolicPoints.push([x, sysY]);
-      diastolicPoints.push([x, diaY]);
-    });
-
-    return { systolicPoints, diastolicPoints, dates };
+    if (selectedMetric === 'huyết áp') {
+      const measured = withinRange.filter(v => /^\d+\/\d+$/.test((v.bloodPressure || '').trim()));
+      return mapPoints(measured, v => v.bloodPressure.trim().split('/').map(n => parseInt(n, 10)), 50, 160);
+    }
+    if (selectedMetric === 'nhịp tim') {
+      const measured = withinRange.filter(v => Number(v.pulse) > 0);
+      return mapPoints(measured, v => [Number(v.pulse), null], 40, 140);
+    }
+    if (selectedMetric === 'cân nặng') {
+      const measured = withinRange.filter(v => Number(v.weight) > 0);
+      return mapPoints(measured, v => [Number(v.weight), null], 30, 120);
+    }
+    return { primaryPoints: [], secondaryPoints: [], dates: [], scaleLabels: [12, 9, 6, 3] };
   };
 
-  const { systolicPoints, diastolicPoints, dates } = getBpCoordinates();
+  const { primaryPoints, secondaryPoints, dates, scaleLabels } = getChartData();
+  const hasChartData = primaryPoints.length > 0;
 
   const makePathD = (points) => {
     if (points.length === 0) return '';
@@ -162,89 +178,80 @@ export default function Health({ patient }) {
             <h3 className="card-title text-capitalize">Biểu đồ xu hướng {selectedMetric}</h3>
             <p className="chart-desc-text">Dữ liệu theo dõi kết nối trực tiếp từ lịch sử lượt khám</p>
           </div>
-          <select className="chart-time-select">
-            <option>7 ngày gần nhất</option>
-            <option>30 ngày gần nhất</option>
+          <select className="chart-time-select" value={timeRange} onChange={(e) => setTimeRange(e.target.value)}>
+            <option value="7">7 ngày gần nhất</option>
+            <option value="30">30 ngày gần nhất</option>
+            <option value="all">Tất cả lượt khám</option>
           </select>
         </div>
 
         {/* SVG Chart Render */}
         <div className="svg-chart-container">
-          {visitsData.length === 0 && (
+          {!hasChartData && (
             <div className="chart-empty-overlay flex-center flex-column">
               <span style={{ fontSize: '1.5rem', marginBottom: '0.25rem' }}>📊</span>
               <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', fontWeight: '600' }}>
-                Chưa có dữ liệu lịch sử đo chỉ số
+                Chưa có dữ liệu lịch sử đo chỉ số này
               </p>
             </div>
           )}
-          <svg className="chart-svg" viewBox="0 0 500 150" style={{ opacity: visitsData.length === 0 ? 0.15 : 1 }}>
+          <svg className="chart-svg" viewBox="0 0 500 150" style={{ opacity: hasChartData ? 1 : 0.15 }}>
             {/* Grid helper lines */}
             <line x1="40" y1="20" x2="480" y2="20" stroke="#f1f5f9" strokeWidth="1.5" />
-            <line x1="40" y1="60" x2="480" y2="60" stroke="#f1f5f9" strokeWidth="1.5" />
-            <line x1="40" y1="100" x2="480" y2="100" stroke="#f1f5f9" strokeWidth="1.5" />
+            <line x1="40" y1="57" x2="480" y2="57" stroke="#f1f5f9" strokeWidth="1.5" />
+            <line x1="40" y1="93" x2="480" y2="93" stroke="#f1f5f9" strokeWidth="1.5" />
             <line x1="40" y1="130" x2="480" y2="130" stroke="#cbd5e1" strokeWidth="1.5" />
             
             {/* Y-Axis scale label */}
-            <text x="15" y="24" className="axis-scale-text">140</text>
-            <text x="15" y="64" className="axis-scale-text">120</text>
-            <text x="15" y="104" className="axis-scale-text">90</text>
-            <text x="15" y="134" className="axis-scale-text">60</text>
+            <text x="12" y="24" className="axis-scale-text">{scaleLabels[0]}</text>
+            <text x="12" y="61" className="axis-scale-text">{scaleLabels[1]}</text>
+            <text x="12" y="97" className="axis-scale-text">{scaleLabels[2]}</text>
+            <text x="12" y="134" className="axis-scale-text">{scaleLabels[3]}</text>
             
             {/* Conditional paths based on metric */}
             {selectedMetric === 'huyết áp' ? (
               <>
-                {/* Systolic (Red) */}
-                <path d={makePathD(systolicPoints)} fill="none" stroke="#f43f5e" strokeWidth="3" strokeLinecap="round" />
-                {/* Diastolic (Blue) */}
-                <path d={makePathD(diastolicPoints)} fill="none" stroke="#0284c7" strokeWidth="3" strokeLinecap="round" />
-                
-                {/* Systolic points */}
-                {systolicPoints.map((p, idx) => (
+                <path d={makePathD(primaryPoints)} fill="none" stroke="#f43f5e" strokeWidth="3" strokeLinecap="round" />
+                <path d={makePathD(secondaryPoints)} fill="none" stroke="#0284c7" strokeWidth="3" strokeLinecap="round" />
+                {primaryPoints.map((p, idx) => (
                   <circle key={idx} cx={p[0]} cy={p[1]} r="4.5" fill="#f43f5e" stroke="white" strokeWidth="1.5" />
                 ))}
-                
-                {/* Diastolic points */}
-                {diastolicPoints.map((p, idx) => (
+                {secondaryPoints.map((p, idx) => (
                   <circle key={idx} cx={p[0]} cy={p[1]} r="4.5" fill="#0284c7" stroke="white" strokeWidth="1.5" />
                 ))}
               </>
             ) : (
               <>
-                {/* General Metric Line (Green) mapped dynamically using systolic points as scale base */}
-                <path d={makePathD(systolicPoints.map(p => [p[0], p[1] + 10]))} fill="none" stroke="#059669" strokeWidth="3" strokeLinecap="round" />
-                {systolicPoints.map((p, idx) => (
-                  <circle key={idx} cx={p[0]} cy={p[1] + 10} r="4.5" fill="#059669" stroke="white" strokeWidth="1.5" />
+                <path d={makePathD(primaryPoints)} fill="none" stroke="#059669" strokeWidth="3" strokeLinecap="round" />
+                {primaryPoints.map((p, idx) => (
+                  <circle key={idx} cx={p[0]} cy={p[1]} r="4.5" fill="#059669" stroke="white" strokeWidth="1.5" />
                 ))}
               </>
             )}
 
             {/* X-Axis dates */}
-            {dates.map((d, idx) => {
-              const x = 60 + idx * 68;
-              return <text key={idx} x={x} y="146" className="axis-date-text">{d}</text>;
-            })}
+            {primaryPoints.map((p, idx) => (
+              <text key={idx} x={p[0]} y="146" textAnchor="middle" className="axis-date-text">{dates[idx]}</text>
+            ))}
           </svg>
         </div>
 
         {/* Legend */}
-        <div className="chart-legend flex-center gap-6">
+        <div className="chart-legend flex-center">
           {selectedMetric === 'huyết áp' ? (
             <>
               <span className="legend-item flex-align gap-2 text-rose"><span className="legend-dot rose-dot"></span> Huyết áp tâm thu</span>
               <span className="legend-item flex-align gap-2 text-blue"><span className="legend-dot blue-dot"></span> Huyết áp tâm trương</span>
             </>
           ) : (
-            <span className="legend-item flex-align gap-2 text-green"><span className="legend-dot green-dot"></span> Chỉ số theo đợt khám</span>
+            <span className="legend-item flex-align gap-2 text-green"><span className="legend-dot green-dot"></span> Chỉ số {selectedMetric} theo đợt khám</span>
           )}
         </div>
       </div>
 
-      {/* Quick Add Log Entry */}
-      <button onClick={() => alert('Chức năng nhập chỉ số sức khỏe trực tuyến sẽ sớm kết nối với máy đo cá nhân.')} className="btn btn-primary add-log-btn flex-center gap-2">
-        <PlusCircle size={18} />
-        <span>Ghi chép chỉ số sức khỏe hôm nay</span>
-      </button>
+      <p className="light-text" style={{ fontSize: '0.78rem', textAlign: 'center', margin: '0 0 4px' }}>
+        Các chỉ số sinh tồn được tự động đồng bộ từ điều dưỡng &amp; bác sĩ sau mỗi lượt khám tại phòng khám.
+      </p>
 
       {/* Medication reminders */}
       <div className="card shadow-card meds-reminders-card">

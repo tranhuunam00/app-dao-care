@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Pill, Activity, Download, X, AlertCircle, ChevronRight } from 'lucide-react';
-import { apiService } from '../services/api';
+import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Records.css';
 
 export default function Records({ patient }) {
@@ -23,14 +23,7 @@ export default function Records({ patient }) {
       });
   }, [patient]);
 
-  const getFormattedDate = (dateStr) => {
-    if (!dateStr) return '';
-    try {
-      return new Date(dateStr).toLocaleDateString('vi-VN', { year: 'numeric', month: '2-digit', day: '2-digit' });
-    } catch (e) {
-      return dateStr;
-    }
-  };
+  const getFormattedDate = (dateStr) => formatDbDateToDisplay(dateStr);
 
   const filteredVisits = filter === 'all' 
     ? visits 
@@ -84,7 +77,7 @@ export default function Records({ patient }) {
                 <div>
                   <span className="visit-code-tag">MÃ LƯỢT KHÁM: #{visit.visitCode || '--'}</span>
                   <h3 className="visit-item-title">{visit.reason || 'Khám bệnh định kỳ'}</h3>
-                  <span className="visit-branch">{visit.branch?.name || 'Chi nhánh DAO CARE Hà Nội'}</span>
+                  <span className="visit-branch">{visit.branch?.name || 'Phòng khám DAO CARE'}</span>
                 </div>
                 <span className={`visit-status-badge ${visit.status === 'COMPLETED' ? 'completed' : 'processing'}`}>
                   {visit.status === 'COMPLETED' ? 'Đã hoàn thành' : 'Đang xử lý'}
@@ -143,7 +136,7 @@ export default function Records({ patient }) {
               <div className="sheet-header-left">
                 <span className="sheet-code">MÃ LƯỢT KHÁM: #{selectedVisit.visitCode}</span>
                 <h3 className="sheet-title">{selectedVisit.reason || 'Khám sức khỏe tổng quát'}</h3>
-                <p className="sheet-meta">{getFormattedDate(selectedVisit.createdAt)} • {selectedVisit.branch?.name || 'Hà Nội'}</p>
+                <p className="sheet-meta">{getFormattedDate(selectedVisit.createdAt)} • {selectedVisit.branch?.name || 'Phòng khám DAO CARE'}</p>
               </div>
               <button onClick={() => setSelectedVisit(null)} className="close-sheet-btn">
                 <X size={20} />
@@ -190,20 +183,20 @@ export default function Records({ patient }) {
                     </thead>
                     <tbody>
                       <tr>
-                        <td className="font-semibold">Huyết áp (Blood Pressure)</td>
+                        <td className="font-semibold">Huyết áp</td>
                         <td className="text-center font-bold">{selectedVisit.bloodPressure || '--'} mmHg</td>
                         <td className="text-right light-text">90/60 - 130/80</td>
                       </tr>
                       <tr>
-                        <td className="font-semibold">Nhịp tim (Pulse)</td>
+                        <td className="font-semibold">Nhịp tim</td>
                         <td className="text-center font-bold">{selectedVisit.pulse || '--'} bpm</td>
                         <td className="text-right light-text">60 - 90</td>
                       </tr>
                       <tr>
-                        <td className="font-semibold">Nhiệt độ cơ thể (Temperature)</td>
+                        <td className="font-semibold">Nhiệt độ</td>
                         <td className="text-center font-bold">
                           {selectedVisit.temperature || '--'} °C
-                          {selectedVisit.temperature > 37.5 && (
+                          {Number(selectedVisit.temperature) > 37.5 && (
                             <span className="alert-indicator flex-align gap-1 inline-flex">
                               <AlertCircle size={10} /> Sốt nhẹ
                             </span>
@@ -212,8 +205,8 @@ export default function Records({ patient }) {
                         <td className="text-right light-text">36.1 - 37.2</td>
                       </tr>
                       <tr>
-                        <td className="font-semibold">Cân nặng (Weight)</td>
-                        <td className="text-center font-bold">{selectedVisit.weight || '68'} kg</td>
+                        <td className="font-semibold">Cân nặng</td>
+                        <td className="text-center font-bold">{selectedVisit.weight ?? '--'} kg</td>
                         <td className="text-right light-text">Theo BMI</td>
                       </tr>
                     </tbody>
@@ -246,9 +239,9 @@ export default function Records({ patient }) {
             </div>
 
             <div className="sheet-footer flex-gap-3">
-              <button onClick={() => alert('Đang tải tệp PDF bệnh án điện tử từ backend...')} className="btn btn-muted flex-center gap-2 flex-1">
+              <button onClick={() => window.print()} className="btn btn-muted flex-center gap-2 flex-1">
                 <Download size={16} />
-                <span>Tải PDF kết quả</span>
+                <span>In / Lưu PDF</span>
               </button>
               <button onClick={() => setSelectedVisit(null)} className="btn btn-primary flex-1">
                 Đóng
