@@ -508,3 +508,15 @@
     width: 140px;
   }
 }
+
+.result-group + .result-group { margin-top: 12px; }
+.result-group__title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  margin: 0 0 6px;
+}
+.result-performer { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
+.med-qty.is-waiting { color: #b45309; background: #fffbeb; }

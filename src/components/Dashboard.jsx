@@ -2,28 +2,29 @@ import React, { useState, useEffect } from 'react';
 import { Calendar, FileText, Heart, Phone, MapPin, Clock, QrCode, X, Activity, User, ChevronRight } from 'lucide-react';
 import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Dashboard.css';
+import { vitalRanges } from '../utils/vitals';
 
 const NO_DATA = { label: 'Chưa có dữ liệu', tag: 'gray-tag' };
 
 const CANCEL_REASONS = ['Bận việc đột xuất', 'Đã đỡ, không cần khám', 'Muốn đổi ngày khác', 'Lý do khác'];
 
-// Khoảng bình thường khớp bảng sinh hiệu ở màn Kết quả: HA 90/60 – 130/80 mmHg, mạch 60 – 90 lần/phút
-function classifyBloodPressure(value) {
+// Khoảng bình thường theo tuổi, khớp bảng sinh hiệu ở màn Kết quả (trẻ em mạch nhanh, huyết áp thấp hơn người lớn)
+function classifyBloodPressure(value, range) {
   const m = String(value || '').match(/^\s*(\d{2,3})\s*\/\s*(\d{2,3})/);
   if (!m) return NO_DATA;
   const sys = Number(m[1]);
   const dia = Number(m[2]);
-  if (sys >= 140 || dia >= 90) return { label: 'Cao – nên hỏi bác sĩ', tag: 'red-tag' };
-  if (sys > 130 || dia > 80) return { label: 'Hơi cao', tag: 'amber-tag' };
-  if (sys < 90 || dia < 60) return { label: 'Thấp', tag: 'amber-tag' };
+  if (sys >= range.sys[1] + 10 || dia >= range.dia[1] + 10) return { label: 'Cao – nên hỏi bác sĩ', tag: 'red-tag' };
+  if (sys > range.sys[1] || dia > range.dia[1]) return { label: 'Hơi cao', tag: 'amber-tag' };
+  if (sys < range.sys[0] || dia < range.dia[0]) return { label: 'Thấp', tag: 'amber-tag' };
   return { label: 'Trong ngưỡng', tag: 'green-tag' };
 }
 
-function classifyPulse(value) {
+function classifyPulse(value, range) {
   const n = Number(value);
   if (!value || value === '--' || Number.isNaN(n)) return NO_DATA;
-  if (n > 90) return { label: 'Nhanh', tag: 'amber-tag' };
-  if (n < 60) return { label: 'Chậm', tag: 'amber-tag' };
+  if (n > range.pulse[1]) return { label: 'Nhanh', tag: 'amber-tag' };
+  if (n < range.pulse[0]) return { label: 'Chậm', tag: 'amber-tag' };
   return { label: 'Trong ngưỡng', tag: 'green-tag' };
 }
 
@@ -41,8 +42,11 @@ export default function Dashboard({ setActiveTab, patient }) {
     Promise.all([
       apiService.getAppointments(patient.id),
       apiService.getVisits(patient.id).catch(() => []),
+      apiService.getBranches().catch(() => []),
     ])
-      .then(([apps, visits]) => {
+      .then(([apps, visits, branches]) => {
+        // API danh sách lịch hẹn không kèm chi nhánh → ghép theo branchId để hiện đúng cơ sở đã đặt
+        const branchById = new Map((branches || []).map((b) => [b.id, b]));
         const now = new Date();
         const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         const closedAppointmentIds = new Set(
@@ -75,7 +79,8 @@ export default function Dashboard({ setActiveTab, patient }) {
             }
           });
 
-        setUpcomingAppointment(upcomingApps.length > 0 ? upcomingApps[0] : null);
+        const next = upcomingApps[0];
+        setUpcomingAppointment(next ? { ...next, branch: next.branch || branchById.get(next.branchId) || null } : null);
       })
       .catch(err => console.error('Failed to load appointments from backend:', err));
   };
@@ -282,8 +287,12 @@ export default function Dashboard({ setActiveTab, patient }) {
                 {upcomingAppointment.doctor?.fullName ? upcomingAppointment.doctor.fullName.split(' ').pop().substring(0, 2).toUpperCase() : 'BS'}
               </div>
               <div className="doctor-text">
-                <h4 className="doctor-name">{upcomingAppointment.doctor?.fullName || 'Bác sĩ phụ trách'}</h4>
-                <p className="doctor-spec">Chuyên khoa: {upcomingAppointment.service?.name || 'Nội khoa'}</p>
+                <h4 className="doctor-name">{upcomingAppointment.doctor?.fullName || 'Chưa phân bác sĩ'}</h4>
+                <p className="doctor-spec">
+                  {upcomingAppointment.service?.name
+                    ? `Dịch vụ: ${upcomingAppointment.service.name}`
+                    : 'Khám tổng quát · lễ tân sẽ xếp bác sĩ khi bạn đến'}
+                </p>
                 <div className="doctor-loc flex-align gap-1">
                   <MapPin size={14} />
                   {upcomingAppointment.branch?.googleMapUrl ? (
@@ -385,7 +394,7 @@ export default function Dashboard({ setActiveTab, patient }) {
               {vitals && vitals.bloodPressure !== '--' && <span className="vital-unit">mmHg</span>}
             </div>
             {(() => {
-              const s = classifyBloodPressure(vitals?.bloodPressure);
+              const s = classifyBloodPressure(vitals?.bloodPressure, vitalRanges(patient?.dob));
               return <span className={`vital-status ${s.tag}`}>{s.label}</span>;
             })()}
           </div>
@@ -396,7 +405,7 @@ export default function Dashboard({ setActiveTab, patient }) {
               {vitals && vitals.pulse !== '--' && <span className="vital-unit">bpm</span>}
             </div>
             {(() => {
-              const s = classifyPulse(vitals?.pulse);
+              const s = classifyPulse(vitals?.pulse, vitalRanges(patient?.dob));
               return <span className={`vital-status ${s.tag}`}>{s.label}</span>;
             })()}
           </div>

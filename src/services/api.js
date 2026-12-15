@@ -129,6 +129,8 @@ async function apiFetch(endpoint, options = {}) {
   return await res.json();
 }
 
+const visitsInFlight = new Map();
+
 export const apiService = {
   registerOnUnauthorized: (cb) => {
     onUnauthorizedCallback = cb;
@@ -227,6 +229,13 @@ export const apiService = {
     return await apiFetch('/branches');
   },
 
+  // Khung giờ đã có người đặt của bác sĩ trong ngày (API công khai, không có thông tin bệnh nhân)
+  getDoctorBusySlots: async (doctorId, date, branchId) => {
+    const q = new URLSearchParams({ doctorId, date, ...(branchId ? { branchId } : {}) });
+    const list = await apiFetch(`/appointments/busy-slots?${q}`);
+    return Array.isArray(list) ? list : [];
+  },
+
   // Specialties
   getSpecialties: async () => {
     return await apiFetch('/specialties');
@@ -304,15 +313,33 @@ export const apiService = {
 
   // Visits / Medical history list
   getVisits: async (patientId) => {
-    const list = await apiFetch(`/visits?patientId=${encodeURIComponent(patientId)}`);
-    // Lượt khám mới nhất lên đầu (Trang chủ / Sổ sức khỏe lấy phần tử đầu làm "chỉ số mới nhất")
-    return (Array.isArray(list) ? list : []).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    // Trang chủ, Kết quả, Sổ tay cùng tải lượt khám khi mở app → dùng chung một request đang chạy (giữ 3 giây)
+    const key = String(patientId);
+    const cached = visitsInFlight.get(key);
+    if (cached && Date.now() - cached.at < 3000) return cached.promise;
+    const promise = apiFetch(`/visits?patientId=${encodeURIComponent(patientId)}`)
+      // Lượt khám mới nhất lên đầu (Trang chủ / Sổ sức khỏe lấy phần tử đầu làm "chỉ số mới nhất")
+      .then((list) => (Array.isArray(list) ? list : []).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)))
+      .catch((err) => {
+        visitsInFlight.delete(key);
+        throw err;
+      });
+    visitsInFlight.set(key, { at: Date.now(), promise });
+    return promise;
   },
 
-  // Phiếu chỉ định của một lượt khám (dịch vụ + kết quả). Trả null nếu lượt khám chưa có phiếu.
+  // Dịch vụ & kết quả của một lượt khám. Dùng API dành cho bệnh nhân (/visits/:id/services, kiểm tra quyền sở hữu);
+  // /orders/by-visit là API nội bộ của nhân viên → tài khoản bệnh nhân bị 403 và kết quả CLS không hiện.
   getVisitOrder: async (visitId) => {
     try {
-      return await apiFetch(`/orders/by-visit/${encodeURIComponent(visitId)}`);
+      const res = await apiFetch(`/visits/${encodeURIComponent(visitId)}/services`);
+      return {
+        ...res,
+        items: (res?.items || []).map((i) => ({
+          ...i,
+          service: { name: i.serviceName, code: i.serviceCode, category: i.category },
+        })),
+      };
     } catch {
       return null;
     }

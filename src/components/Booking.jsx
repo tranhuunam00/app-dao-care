@@ -1,9 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Calendar, Clock, MapPin, Check, Info, User, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
 import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Booking.css';
 
-const TIME_SLOTS = ['08:30', '09:00', '09:30', '10:00', '14:00', '14:30', '15:00', '15:30'];
+// Dùng khi cơ sở chưa khai báo giờ mở/đóng cửa
+const DEFAULT_TIME_SLOTS = ['08:30', '09:00', '09:30', '10:00', '14:00', '14:30', '15:00', '15:30'];
+const SLOT_MINUTES = 30;
+
+const toMinutes = (hhmm) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const toHHMM = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+
+/** Khung giờ 30 phút theo giờ hoạt động của cơ sở (ca khám phải kết thúc trước giờ đóng cửa). */
+function buildTimeSlots(openTime, closeTime) {
+  const open = toMinutes(openTime);
+  const close = toMinutes(closeTime);
+  if (open == null || close == null || close - open < SLOT_MINUTES) return DEFAULT_TIME_SLOTS;
+  const slots = [];
+  for (let t = Math.ceil(open / SLOT_MINUTES) * SLOT_MINUTES; t + SLOT_MINUTES <= close; t += SLOT_MINUTES) slots.push(toHHMM(t));
+  return slots;
+}
+
+const localDateStr = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export default function Booking({ setActiveTab, patient }) {
   // Data fetched from backend
@@ -20,6 +41,8 @@ export default function Booking({ setActiveTab, patient }) {
   const [date, setDate] = useState('');
   // Khung giờ backend báo trùng (409) cho từng bác sĩ + ngày: key `${doctorId}|${date}|${time}`
   const [fullSlots, setFullSlots] = useState(() => new Set());
+  // Khung giờ bác sĩ đã kín theo API busy-slots: key `${doctorId}|${date}` → [{ startTime, endTime }]
+  const [busyByDoctorDate, setBusyByDoctorDate] = useState({});
   const [availableDates, setAvailableDates] = useState([]);
   const [time, setTime] = useState('08:30');
   const [symptoms, setSymptoms] = useState('');
@@ -35,6 +58,22 @@ export default function Booking({ setActiveTab, patient }) {
   const [submitSuccess, setSubmitSuccess] = useState('');
 
   // Fetch initial metadata from backend
+  // Chọn bác sĩ + ngày → tải các khung giờ đã có người đặt để khóa trước (không đợi đặt xong mới báo trùng)
+  useEffect(() => {
+    if (!selectedDoctorId || selectedDoctorId === 'any' || !date) return;
+    const key = `${selectedDoctorId}|${date}`;
+    let cancelled = false;
+    apiService
+      .getDoctorBusySlots(selectedDoctorId, date, selectedBranchId || undefined)
+      .then((list) => {
+        if (!cancelled) setBusyByDoctorDate((prev) => ({ ...prev, [key]: list }));
+      })
+      .catch(() => {}); // không tải được thì vẫn cho chọn; backend vẫn chặn trùng (409)
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDoctorId, date, selectedBranchId]);
+
   useEffect(() => {
     // 1. Fetch active branches only
     apiService.getBranches()
@@ -42,7 +81,8 @@ export default function Booking({ setActiveTab, patient }) {
         const activeBranches = (data || []).filter(b => b.isActive !== false);
         const list = activeBranches.length > 0 ? activeBranches : (data || []);
         setBranchesList(list);
-        if (list.length > 0) setSelectedBranchId(list[0].id);
+        // Không ghi đè cơ sở người dùng đã bấm chọn nếu danh sách về muộn (hoặc effect chạy lại)
+        if (list.length > 0) setSelectedBranchId((prev) => (prev && list.some((b) => b.id === prev) ? prev : list[0].id));
       })
       .catch(err => console.error(err));
 
@@ -83,13 +123,25 @@ export default function Booking({ setActiveTab, patient }) {
     }
     
     setAvailableDates(dates);
-    if (dates.length > 0) {
-      const now = new Date();
-      const firstDateStr = dates[0].value;
-      const hasTodaySlot = TIME_SLOTS.some(s => new Date(`${firstDateStr}T${s}:00`) >= now);
-      setDate(hasTodaySlot || dates.length < 2 ? firstDateStr : dates[1].value);
-    }
+    if (dates.length > 0) setDate(dates[0].value);
   }, []);
+
+  const selectedBranch = branchesList.find((b) => b.id === selectedBranchId);
+  const timeSlots = useMemo(
+    () => buildTimeSlots(selectedBranch?.openTime, selectedBranch?.closeTime),
+    [selectedBranch?.openTime, selectedBranch?.closeTime],
+  );
+
+  // Hôm nay hết khung giờ ở cơ sở đang chọn → tự chuyển sang ngày mai (trừ khi người dùng đã tự chọn ngày)
+  const dateTouched = useRef(false);
+  useEffect(() => {
+    if (dateTouched.current || availableDates.length < 2 || !date) return;
+    const today = localDateStr(new Date());
+    const now = new Date();
+    const hasTodaySlot = timeSlots.some((s) => new Date(`${today}T${s}:00`) >= now);
+    if (date === today && !hasTodaySlot) setDate(availableDates[1].value);
+    else if (date !== today && hasTodaySlot) setDate(today);
+  }, [timeSlots, availableDates, date]);
 
   // Fetch doctors dynamically filtered by selected branch & specialty
   useEffect(() => {
@@ -122,7 +174,7 @@ export default function Booking({ setActiveTab, patient }) {
     if (!date) return;
     const now = new Date();
 
-    const availableSlot = TIME_SLOTS.find(slotTime => {
+    const availableSlot = timeSlots.find(slotTime => {
       try {
         const slotDateTime = new Date(`${date}T${slotTime}:00`);
         return slotDateTime >= now;
@@ -131,12 +183,11 @@ export default function Booking({ setActiveTab, patient }) {
       }
     });
 
-    if (availableSlot) {
-      setTime(availableSlot);
-    } else {
-      setTime('');
-    }
-  }, [date]);
+    // Giữ giờ người dùng đã chọn nếu vẫn hợp lệ ở ngày/cơ sở mới
+    setTime((prev) =>
+      prev && timeSlots.includes(prev) && new Date(`${date}T${prev}:00`) >= now ? prev : availableSlot || '',
+    );
+  }, [date, timeSlots]);
 
   // Filter services by selected specialty if applicable
   // Chỉ cho đặt dịch vụ KHÁM (xét nghiệm/CĐHA do bác sĩ chỉ định sau khi khám)
@@ -483,7 +534,10 @@ export default function Booking({ setActiveTab, patient }) {
                       name="date" 
                       value={d.value}
                       checked={date === d.value}
-                      onChange={(e) => setDate(e.target.value)}
+                      onChange={(e) => {
+                        dateTouched.current = true;
+                        setDate(e.target.value);
+                      }}
                       className="hidden-input"
                     />
                     <span className="day-name">{d.dayName}</span>
@@ -501,8 +555,12 @@ export default function Booking({ setActiveTab, patient }) {
             <div className="form-group">
               <label className="form-label">Chọn khung giờ khám</label>
               <div className="time-slots-grid">
-                {TIME_SLOTS.map((slotTime) => {
-                  const isFull = fullSlots.has(`${selectedDoctorId}|${date}|${slotTime}`);
+                {timeSlots.map((slotTime) => {
+                  const isFull =
+                    fullSlots.has(`${selectedDoctorId}|${date}|${slotTime}`) ||
+                    (busyByDoctorDate[`${selectedDoctorId}|${date}`] || []).some(
+                      (b) => slotTime >= String(b.startTime).slice(0, 5) && slotTime < String(b.endTime).slice(0, 5),
+                    );
                   const isPast = isTimeSlotPast(slotTime) || isFull;
                   return (
                     <label 
@@ -542,6 +600,25 @@ export default function Booking({ setActiveTab, patient }) {
           </div>
         )}
 
+        {/* Tóm tắt giờ khám dự kiến: người dùng thấy ngay mà không phải mở "Thêm yêu cầu" */}
+        {date && (
+          <div className="booking-schedule-summary">
+            <Clock size={16} />
+            <span>
+              {time ? (
+                <>Giờ khám dự kiến <b>{time}</b>, {getFormattedDate(date)}{selectedBranch ? ` · ${selectedBranch.name}` : ''}</>
+              ) : (
+                <>Ngày {getFormattedDate(date)} không còn khung giờ trống, vui lòng chọn ngày khác</>
+              )}
+            </span>
+            {!showOptional && (
+              <button type="button" className="booking-schedule-summary__change" onClick={() => setShowOptional(true)}>
+                Đổi
+              </button>
+            )}
+          </div>
+        )}
+
         {/* NÚT SUBMIT */}
         <div className="form-actions-bar">
           <button 
@@ -557,7 +634,7 @@ export default function Booking({ setActiveTab, patient }) {
         <div className="info-alert flex-align gap-2">
           <Info size={16} className="info-icon" />
           <p className="info-text">
-            Bạn có thể dễ dàng quản lý, thay đổi thời gian hoặc hủy lịch hẹn mà không mất phí tại Trang chủ trước ca khám tối thiểu 2 tiếng.
+            Bạn có thể hủy lịch hẹn miễn phí tại Trang chủ trước giờ hẹn ít nhất 60 phút; muốn đổi giờ thì hủy rồi đặt lịch mới.
           </p>
         </div>
       </div>

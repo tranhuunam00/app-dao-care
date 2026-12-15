@@ -2,24 +2,34 @@ import React, { useState, useEffect } from 'react';
 import { Pill, Activity, Download, X, AlertCircle, ChevronRight } from 'lucide-react';
 import { apiService, formatDbDateToDisplay } from '../services/api';
 import './Records.css';
+import { vitalRanges } from '../utils/vitals';
+
+// Nhóm kết quả theo loại dịch vụ để bệnh nhân dễ đọc (khám lâm sàng → xét nghiệm → hình ảnh → thủ thuật/khác)
+const RESULT_GROUPS = [
+  { key: 'exam', label: 'Khám lâm sàng', match: (c) => c === 'EXAMINATION' },
+  { key: 'lab', label: 'Xét nghiệm', match: (c) => c === 'LAB_TEST' },
+  { key: 'imaging', label: 'Chẩn đoán hình ảnh', match: (c) => c === 'IMAGING' },
+  { key: 'other', label: 'Thủ thuật & thăm dò chức năng', match: (c) => !['EXAMINATION', 'LAB_TEST', 'IMAGING'].includes(c) },
+];
 
 export default function Records({ patient }) {
   const [selectedVisit, setSelectedVisit] = useState(null);
   const [visits, setVisits] = useState([]);
   const [filter, setFilter] = useState('all');
   const [isLoading, setIsLoading] = useState(true);
-  const [visitOrder, setVisitOrder] = useState(null);
+  // undefined = đang tải, null = không có phiếu/không tải được
+  const [visitOrder, setVisitOrder] = useState(undefined);
 
   // Mở một lượt khám → tải phiếu chỉ định để hiện kết quả từng dịch vụ (xét nghiệm, chẩn đoán hình ảnh...)
   useEffect(() => {
     if (!selectedVisit?.id) return;
     let cancelled = false;
+    setVisitOrder(undefined);
     apiService.getVisitOrder(selectedVisit.id).then((o) => {
       if (!cancelled) setVisitOrder(o);
     });
     return () => {
       cancelled = true;
-      setVisitOrder(null);
     };
   }, [selectedVisit]);
 
@@ -201,12 +211,12 @@ export default function Records({ patient }) {
                       <tr>
                         <td className="font-semibold">Huyết áp</td>
                         <td className="text-center font-bold">{selectedVisit.bloodPressure || '--'} mmHg</td>
-                        <td className="text-right light-text">90/60 - 130/80</td>
+                        <td className="text-right light-text">{vitalRanges(patient?.dob).bpLabel}</td>
                       </tr>
                       <tr>
                         <td className="font-semibold">Nhịp tim</td>
                         <td className="text-center font-bold">{selectedVisit.pulse || '--'} bpm</td>
-                        <td className="text-right light-text">60 - 90</td>
+                        <td className="text-right light-text">{vitalRanges(patient?.dob).pulseLabel}</td>
                       </tr>
                       <tr>
                         <td className="font-semibold">Nhiệt độ</td>
@@ -233,29 +243,42 @@ export default function Records({ patient }) {
               {/* Kết quả dịch vụ / cận lâm sàng */}
               <div className="sheet-section">
                 <h4 className="section-title-bar">Kết quả dịch vụ</h4>
-                <div className="meds-list">
-                  {resultItems.length > 0 ? (
-                    resultItems.map((item, index) => {
-                      const hasResult = item.status === 'COMPLETED' && item.resultStatus === 'COMPLETED';
-                      return (
-                        <div key={item.id} className="med-item">
-                          <div className="med-left">
-                            <div className="med-number">{index + 1}</div>
-                            <div>
-                              <span className="med-name">{item.service?.name || 'Dịch vụ'}</span>
-                              <p className="med-instruction">
-                                {hasResult ? item.resultNotes || 'Đã thực hiện' : 'Chưa có kết quả'}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="med-qty">{hasResult ? 'Đã có KQ' : 'Đang chờ'}</span>
+                {visitOrder === undefined ? (
+                  <p className="light-text">Đang tải kết quả dịch vụ…</p>
+                ) : resultItems.length > 0 ? (
+                  RESULT_GROUPS.map((group) => {
+                    const items = resultItems.filter((i) => group.match(i.service?.category));
+                    if (!items.length) return null;
+                    return (
+                      <div key={group.key} className="result-group">
+                        <p className="result-group__title">{group.label}</p>
+                        <div className="meds-list">
+                          {items.map((item) => {
+                            const hasResult = item.status === 'COMPLETED' && item.resultStatus === 'COMPLETED';
+                            return (
+                              <div key={item.id} className="med-item">
+                                <div className="med-left">
+                                  <div>
+                                    <span className="med-name">{item.service?.name || 'Dịch vụ'}</span>
+                                    <p className="med-instruction">
+                                      {hasResult ? item.resultNotes || 'Đã thực hiện' : 'Chưa có kết quả'}
+                                    </p>
+                                    {hasResult && item.performedByName && (
+                                      <p className="result-performer">Thực hiện: {item.performedByName}</p>
+                                    )}
+                                  </div>
+                                </div>
+                                <span className={`med-qty ${hasResult ? '' : 'is-waiting'}`}>{hasResult ? 'Đã có KQ' : 'Đang chờ'}</span>
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })
-                  ) : (
-                    <p className="light-text">Chưa có dịch vụ nào cho lượt khám này.</p>
-                  )}
-                </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <p className="light-text">Chưa có dịch vụ nào cho lượt khám này.</p>
+                )}
               </div>
 
               {/* Section 3: Prescriptions (chỉ hiển thị dữ liệu thật từ backend) */}

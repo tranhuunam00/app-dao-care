@@ -663,3 +663,27 @@
   border: 1px solid var(--color-primary-border);
   color: var(--color-primary-hover);
 }
+
+.booking-schedule-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.booking-schedule-summary > svg { color: var(--color-primary, #10b981); flex-shrink: 0; }
+.booking-schedule-summary > span { flex: 1; }
+.booking-schedule-summary__change {
+  border: none;
+  background: none;
+  color: var(--color-primary-hover, #059669);
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+  padding: 4px 6px;
+}
