@@ -1,6 +1,6 @@
 {
   "appId": "vn.daocare.patient",
-  "appName": "DAO CARE",
+  "appName": "D-CARE",
   "webDir": "dist",
   "server": {
     "androidScheme": "http",

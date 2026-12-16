@@ -1,0 +1,188 @@
+import React, { useEffect, useState } from 'react';
+import { ChevronRight, FileText, Pill } from 'lucide-react';
+import { useApp } from '../AppContext';
+import { apiService } from '../services/api';
+import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
+import { usePatientData } from '../lib/usePatientData';
+import { fullDate } from '../lib/format';
+import { vitalRanges } from '../utils/vitals';
+
+// Nhóm kết quả theo loại dịch vụ (khám → xét nghiệm → hình ảnh → thủ thuật/khác)
+const RESULT_GROUPS = [
+  { key: 'exam', label: 'Khám lâm sàng', match: (c) => c === 'EXAMINATION' },
+  { key: 'lab', label: 'Xét nghiệm', match: (c) => c === 'LAB_TEST' },
+  { key: 'imaging', label: 'Chẩn đoán hình ảnh', match: (c) => c === 'IMAGING' },
+  { key: 'other', label: 'Thủ thuật & thăm dò chức năng', match: (c) => !['EXAMINATION', 'LAB_TEST', 'IMAGING'].includes(c) },
+];
+const FILTERS = [
+  ['all', 'Tất cả'],
+  ['meds', 'Đơn thuốc'],
+  ['vitals', 'Chỉ số'],
+];
+
+function VisitSheet({ visit, dob, onClose }) {
+  const [order, setOrder] = useState(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    apiService.getVisitOrder(visit.id).then((o) => !cancelled && setOrder(o));
+    return () => {
+      cancelled = true;
+    };
+  }, [visit.id]);
+  const items = (order?.items || []).filter((i) => i.status !== 'CANCELLED');
+  const r = vitalRanges(dob, new Date(visit.createdAt));
+  const vitals = [
+    ['Huyết áp', visit.bloodPressure, 'mmHg', r.bpLabel],
+    ['Nhịp tim', visit.pulse, 'l/ph', r.pulseLabel],
+    ['Nhiệt độ', visit.temperature, '°C', '36,1 – 37,5'],
+    ['SpO2', visit.spo2, '%', '≥ 95'],
+    ['Cân nặng', visit.weight, 'kg', ''],
+    ['Chiều cao', visit.height, 'cm', ''],
+  ].filter(([, v]) => v != null && v !== '');
+
+  return (
+    <Sheet title={visit.reason || 'Lượt khám'} onClose={onClose}>
+      <span className="hint">
+        {fullDate(visit.createdAt)} · {visit.branch?.name || 'D-CARE'} · #{visit.visitCode}
+      </span>
+      <section className="card summary-list">
+        <div className="summary-row">
+          <span>Bác sĩ</span>
+          <b>{visit.currentDoctor?.fullName || 'Chưa phân công'}</b>
+        </div>
+        <div className="summary-row">
+          <span>Chẩn đoán</span>
+          <b>{visit.diagnosis || 'Chưa có chẩn đoán'}</b>
+        </div>
+        <div className="summary-row">
+          <span>Lời dặn</span>
+          <b>{visit.advice || '—'}</b>
+        </div>
+      </section>
+
+      {vitals.length > 0 && (
+        <section className="card">
+          <h3 className="card__title" style={{ marginBottom: 6 }}>
+            Chỉ số đo được
+          </h3>
+          <div className="summary-list">
+            {vitals.map(([label, value, unit, ref]) => (
+              <div key={label} className="summary-row">
+                <span>
+                  {label}
+                  {ref && <small style={{ display: 'block', fontSize: 12 }}>Tham khảo {ref}</small>}
+                </span>
+                <b>
+                  {value} {unit}
+                </b>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="card">
+        <h3 className="card__title" style={{ marginBottom: 6 }}>
+          Kết quả dịch vụ
+        </h3>
+        {order === undefined ? (
+          <div className="empty">Đang tải...</div>
+        ) : items.length ? (
+          RESULT_GROUPS.map((g) => {
+            const list = items.filter((i) => g.match(i.service?.category));
+            if (!list.length) return null;
+            return (
+              <div key={g.key} style={{ marginTop: 8 }}>
+                <span className="section-label">{g.label}</span>
+                {list.map((i) => {
+                  const has = i.status === 'COMPLETED' && i.resultStatus === 'COMPLETED';
+                  return (
+                    <div key={i.id} className="summary-row">
+                      <span style={{ color: 'var(--text)' }}>
+                        {i.service?.name || 'Dịch vụ'}
+                        {has && i.performedByName && <small style={{ display: 'block', fontSize: 12, color: 'var(--text-2)' }}>Thực hiện: {i.performedByName}</small>}
+                      </span>
+                      <b>{has ? i.resultNotes || 'Đã thực hiện' : <Tag tone="amber">Chưa có kết quả</Tag>}</b>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })
+        ) : (
+          <div className="empty">Không có dịch vụ chỉ định.</div>
+        )}
+      </section>
+
+      <section className="card">
+        <h3 className="card__title" style={{ marginBottom: 6 }}>
+          Đơn thuốc
+        </h3>
+        {visit.prescriptions?.length ? (
+          visit.prescriptions.map((m, i) => (
+            <div key={i} className="timeline-row">
+              <span className="timeline-row__icon">
+                <Pill size={18} />
+              </span>
+              <span style={{ flex: 1 }}>
+                <b>{m.name}</b>
+                <small>{m.instruction}</small>
+              </span>
+              <span className="hint">{m.quantity}</span>
+            </div>
+          ))
+        ) : (
+          <div className="empty">Không kê đơn thuốc.</div>
+        )}
+      </section>
+    </Sheet>
+  );
+}
+
+/** Kết quả khám — toàn bộ lượt khám của thành viên. */
+export default function Records({ params = {} }) {
+  const { patient } = useApp();
+  const { visits, loading } = usePatientData(patient);
+  const [filter, setFilter] = useState('all');
+  const [selectedId, setSelectedId] = useState(params.visitId || null);
+  const selected = visits.find((v) => v.id === selectedId);
+  const list = visits.filter((v) => (filter === 'meds' ? v.prescriptions?.length : filter === 'vitals' ? v.bloodPressure || v.pulse || v.spo2 : true));
+
+  return (
+    <div className="screen">
+      <TopBar back title="Kết quả khám" sub={<MemberSwitch />} />
+      <div className="segmented" role="tablist">
+        {FILTERS.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? 'is-active' : ''} onClick={() => setFilter(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {loading ? (
+        <div className="empty">Đang tải lịch sử khám...</div>
+      ) : list.length ? (
+        list.map((v) => (
+          <button key={v.id} type="button" className="article-row" onClick={() => setSelectedId(v.id)}>
+            <span className="article-row__thumb">{v.prescriptions?.length ? <Pill size={22} /> : <FileText size={22} />}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="article-row__cat">
+                {fullDate(v.createdAt)} · {v.branch?.name || 'D-CARE'}
+              </span>
+              <span className="article-row__title" style={{ display: 'block' }}>
+                {v.diagnosis || v.reason || 'Lượt khám'}
+              </span>
+              <span className="hint">
+                {v.currentDoctor?.fullName || 'Chưa phân công'}
+                {v.prescriptions?.length ? ` · ${v.prescriptions.length} thuốc` : ''}
+              </span>
+            </span>
+            {v.status === 'COMPLETED' ? <ChevronRight size={18} color="var(--teal)" /> : <Tag tone="amber">Đang khám</Tag>}
+          </button>
+        ))
+      ) : (
+        <div className="empty">Chưa có lượt khám nào.</div>
+      )}
+      {selected && <VisitSheet visit={selected} dob={patient.dob} onClose={() => setSelectedId(null)} />}
+    </div>
+  );
+}

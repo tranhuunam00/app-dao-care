@@ -1,0 +1,262 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Bell, BookOpen, CalendarDays, FileText, MessageSquare, Phone, Plus, Syringe, Video, Activity } from 'lucide-react';
+import { useApp } from '../AppContext';
+import { Avatar, Sheet, Tag, ThemeToggle } from '../components/ui';
+import AppointmentSheet from '../components/AppointmentSheet';
+import { usePatientData } from '../lib/usePatientData';
+import { chipLabel, memberCaption } from '../lib/household';
+import { ageLabel, hhmm, initial, longDay, parseDateKey, relativeTime, shortDay } from '../lib/format';
+import { bpStatus, markTaken, parseBp, readTaken, todayDoses } from '../lib/health';
+import { ageInYears } from '../utils/vitals';
+import { TOOLS } from '../data/screeningTools';
+
+/** Đường xu hướng nhỏ cho huyết áp tâm thu. */
+export function Sparkline({ values, color = 'var(--teal)' }) {
+  if (values.length < 2) return <svg className="sparkline" viewBox="0 0 150 32" aria-hidden />;
+  const min = Math.min(...values) - 5;
+  const max = Math.max(...values) + 5;
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 148 + 1},${30 - ((v - min) / (max - min)) * 28}`);
+  return (
+    <svg className="sparkline" viewBox="0 0 150 32" preserveAspectRatio="none" aria-hidden>
+      <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+const callHref = (phone) => (phone ? `tel:${String(phone).replace(/\s/g, '')}` : undefined);
+
+function suggestTool(patient, bpState) {
+  const age = ageInYears(patient.dob);
+  if (bpState === 'high' || bpState === 'elevated') return TOOLS.find((t) => t.id === '04');
+  if (age != null && age >= 35) return TOOLS.find((t) => t.id === '02');
+  return TOOLS.find((t) => t.id === '01');
+}
+
+export default function Home() {
+  const { patients, patient, owner, relations, selectPatient, go, toast } = useApp();
+  const { visits, upcoming, careTeam, reload } = usePatientData(patient);
+  const [taken, setTaken] = useState(() => readTaken(patient.id));
+  const [showAppt, setShowAppt] = useState(false);
+  const [showBell, setShowBell] = useState(false);
+  const greetName = owner?.fullName || patient.fullName;
+  const memberName = chipLabel(patient, owner, relations);
+
+  const bpVisits = useMemo(() => visits.filter((v) => parseBp(v.bloodPressure)), [visits]);
+  const latestBp = bpVisits[0];
+  const bpState = latestBp ? bpStatus(latestBp.bloodPressure, patient.dob) : null;
+  const spark = bpVisits.slice(0, 7).reverse().map((v) => parseBp(v.bloodPressure).sys);
+
+  const doses = useMemo(() => todayDoses(visits), [visits]);
+  const takenSet = new Set(taken);
+  const done = doses.filter((d) => takenSet.has(d.id)).length;
+  const nextTime = doses.find((d) => !takenSet.has(d.id))?.time;
+  const takeNext = () => {
+    const ids = doses.filter((d) => d.time === nextTime).map((d) => d.id);
+    setTaken(markTaken(patient.id, ids));
+    toast(`Đã ghi nhận liều ${nextTime}.`);
+  };
+
+  const tool = suggestTool(patient, bpState);
+  const isRemote = upcoming && /\[Từ xa\]/.test(upcoming.notes || '');
+  const apptDate = upcoming ? parseDateKey(upcoming.appointmentDate) : null;
+  const hotline = careTeam.branch?.hotline;
+
+  const alerts = [
+    upcoming && { key: 'appt', text: `Lịch hẹn ${shortDay(apptDate)} lúc ${hhmm(upcoming.startTime)}`, action: () => setShowAppt(true) },
+    bpState === 'high' && { key: 'bp', text: `Huyết áp ${latestBp.bloodPressure} mmHg vượt ngưỡng`, action: () => go('health') },
+    nextTime && { key: 'med', text: `Còn liều thuốc ${nextTime} chưa uống`, action: null },
+  ].filter(Boolean);
+
+  return (
+    <div className="screen">
+      <div className="home-head">
+        <button type="button" onClick={() => go('profile')} aria-label="Tài khoản">
+          <Avatar patient={owner || patient} size={46} />
+        </button>
+        <div className="home-head__hello">
+          <small>Xin chào</small>
+          <b>{greetName}</b>
+        </div>
+        <button type="button" className="icon-btn" onClick={() => setShowBell(true)} aria-label="Thông báo">
+          <Bell size={19} />
+          {alerts.length > 0 && <span className="icon-btn__dot" />}
+        </button>
+        <ThemeToggle />
+      </div>
+
+      <div className="chips" role="tablist" aria-label="Thành viên">
+        {patients.map((p) => (
+          <button key={p.id} type="button" role="tab" aria-selected={p.id === patient.id} className={`member-chip${p.id === patient.id ? ' is-active' : ''}`} onClick={() => selectPatient(p)}>
+            <span className="member-chip__initial">{initial(p.fullName)}</span>
+            {chipLabel(p, owner, relations)}
+          </button>
+        ))}
+        <button type="button" className="member-chip member-chip--add" onClick={() => go('household')} aria-label="Thêm thành viên">
+          <Plus size={18} />
+        </button>
+      </div>
+
+      <div>
+        <h1 className="home-title">Nhịp sống khỏe hôm nay</h1>
+        <p className="home-sub">
+          {longDay()} · {patient.fullName.toUpperCase()} · {memberCaption(patient, owner, relations, ageLabel(patient.dob))}
+        </p>
+      </div>
+
+      <section className="care-team">
+        <div className="care-team__head">
+          <span className="eyebrow">Nhóm chăm sóc</span>
+          <span>{careTeam.branch?.name || 'D-CARE'}</span>
+        </div>
+        {careTeam.doctor || careTeam.nurse ? (
+          <div className="care-team__people">
+            {careTeam.doctor && (
+              <div className="person">
+                <Avatar src="/illustrations/doctor-female.png" size={38} />
+                <div style={{ minWidth: 0 }}>
+                  <b>{careTeam.doctor.fullName}</b>
+                  <small>Bác sĩ GĐ</small>
+                </div>
+              </div>
+            )}
+            {careTeam.nurse && (
+              <div className="person">
+                <Avatar src="/illustrations/nurse-female.png" size={38} />
+                <div style={{ minWidth: 0 }}>
+                  <b>{careTeam.nurse.fullName}</b>
+                  <small>Điều phối</small>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p style={{ color: 'var(--navy-muted)', fontSize: 14 }}>Bác sĩ gia đình sẽ được gắn sau lượt khám đầu tiên.</p>
+        )}
+        <div className="care-team__actions">
+          <button type="button" className="care-btn care-btn--video" onClick={() => go('video')}>
+            <Video size={18} /> Video
+          </button>
+          <a className="care-btn" href={hotline ? `sms:${hotline}` : undefined} onClick={(e) => !hotline && (e.preventDefault(), toast('Chưa có số liên hệ của chi nhánh.'))}>
+            <MessageSquare size={17} /> Chat
+          </a>
+          <a className="care-btn" href={callHref(hotline || '1900898989')}>
+            <Phone size={17} /> Gọi
+          </a>
+        </div>
+      </section>
+
+      <div className="duo">
+        <button type="button" className="metric-card" style={{ textAlign: 'left' }} onClick={() => go('health')}>
+          <div className="metric-card__label">
+            Huyết áp
+            {bpState === 'high' ? <Tag tone="red">Vượt ngưỡng</Tag> : bpState ? <Tag tone="green">Ổn</Tag> : <Tag>Chưa đo</Tag>}
+          </div>
+          <div className={`metric-card__value${bpState === 'high' ? ' is-high' : ''}`}>{latestBp?.bloodPressure || '--/--'}</div>
+          <div className="metric-card__meta">mmHg{latestBp ? ` · ${relativeTime(latestBp.createdAt)}` : ''}</div>
+          <Sparkline values={spark} />
+        </button>
+        <div className="metric-card">
+          <div className="metric-card__label">Uống thuốc hôm nay</div>
+          <div className="metric-card__value">
+            {done}/{doses.length} <small>liều</small>
+          </div>
+          <div className="dose-bar">
+            <span style={{ width: doses.length ? `${(done / doses.length) * 100}%` : 0 }} />
+          </div>
+          {doses.length === 0 ? (
+            <div className="metric-card__meta">Không có thuốc cần uống hôm nay.</div>
+          ) : nextTime ? (
+            <button type="button" className="btn btn--primary btn--sm" onClick={takeNext}>
+              Đã uống liều {nextTime}
+            </button>
+          ) : (
+            <Tag tone="green">Đã uống đủ hôm nay</Tag>
+          )}
+        </div>
+      </div>
+
+      {upcoming ? (
+        <button type="button" className="appt-card" onClick={() => setShowAppt(true)}>
+          <span className="date-block">
+            <b>{apptDate.getDate()}</b>
+            <small>TH{apptDate.getMonth() + 1}</small>
+          </span>
+          <span className="appt-card__main">
+            <span className="appt-card__title" style={{ display: 'block' }}>
+              {isRemote ? 'Khám từ xa với bác sĩ' : upcoming.service?.name || 'Khám tại phòng khám'}
+            </span>
+            <span className="appt-card__sub">
+              {shortDay(apptDate)} · {hhmm(upcoming.startTime)} · {isRemote ? 'Video call' : upcoming.branch?.name || 'D-CARE'}
+            </span>
+          </span>
+          <ArrowRight size={20} color="var(--teal)" />
+        </button>
+      ) : (
+        <button type="button" className="appt-card" onClick={() => go('booking')}>
+          <span className="date-block">
+            <CalendarDays size={20} color="var(--teal)" />
+          </span>
+          <span className="appt-card__main">
+            <span className="appt-card__title" style={{ display: 'block' }}>
+              Chưa có lịch hẹn sắp tới
+            </span>
+            <span className="appt-card__sub">Đặt lịch khám tại phòng khám, tại nhà hoặc từ xa</span>
+          </span>
+          <ArrowRight size={20} color="var(--teal)" />
+        </button>
+      )}
+
+      <button type="button" className="screen-card" onClick={() => go('screening', { tool: tool.id })}>
+        <span className="screen-card__icon">
+          <Activity size={20} />
+        </span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <b style={{ display: 'block' }}>Tự sàng lọc trong 1 phút</b>
+          <span className="appt-card__sub">
+            Gợi ý cho {memberName}: {tool.title}
+          </span>
+        </span>
+        <span className="screen-card__cta">Làm ngay</span>
+      </button>
+
+      <div className="quick-grid">
+        <button type="button" className="quick-btn" onClick={() => go('booking')}>
+          <CalendarDays size={21} /> Đặt lịch
+        </button>
+        <button type="button" className="quick-btn" onClick={() => go('records')}>
+          <FileText size={21} /> Kết quả
+        </button>
+        <button type="button" className="quick-btn" onClick={() => go('prevention')}>
+          <Syringe size={21} /> Tiêm chủng
+        </button>
+        <button type="button" className="quick-btn" onClick={() => go('library')}>
+          <BookOpen size={21} /> Thư viện
+        </button>
+      </div>
+
+      {showAppt && upcoming && <AppointmentSheet appointment={upcoming} onClose={() => setShowAppt(false)} onChanged={reload} />}
+      {showBell && (
+        <Sheet title="Thông báo" onClose={() => setShowBell(false)}>
+          {alerts.length ? (
+            alerts.map((a) => (
+              <button
+                key={a.key}
+                type="button"
+                className="list-row"
+                onClick={() => {
+                  setShowBell(false);
+                  a.action?.();
+                }}
+              >
+                <Bell size={18} color="var(--teal)" />
+                <span className="list-row__main">{a.text}</span>
+              </button>
+            ))
+          ) : (
+            <div className="empty">Không có thông báo mới.</div>
+          )}
+        </Sheet>
+      )}
+    </div>
+  );
+}

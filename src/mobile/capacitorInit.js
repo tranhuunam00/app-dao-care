@@ -19,7 +19,7 @@ export async function initCapacitorMobile() {
 
   try {
     await StatusBar.setOverlaysWebView({ overlay: false });
-    await StatusBar.setBackgroundColor({ color: '#ffffff' });
+    await StatusBar.setBackgroundColor({ color: '#f2f6f9' });
     await StatusBar.setStyle({ style: Style.Light });
   } catch {
     // Bỏ qua nếu thiết bị/nền tảng không hỗ trợ tùy chỉnh StatusBar

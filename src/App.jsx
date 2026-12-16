@@ -1,171 +1,189 @@
-import React, { useState, useEffect, useRef } from 'react';
-import Layout from './components/Layout';
-import Dashboard from './components/Dashboard';
-import Booking from './components/Booking';
-import Records from './components/Records';
-import Health from './components/Health';
-import Login from './components/Login';
-import PatientSelect from './components/PatientSelect';
-import Profile from './components/Profile';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppContext } from './AppContext';
+import { BottomNav, MemberPickerSheet, Toast } from './components/ui';
+import Login from './screens/Login';
+import Household from './screens/Household';
+import Home from './screens/Home';
+import Booking from './screens/Booking';
+import Health from './screens/Health';
+import Connect from './screens/Connect';
+import Prevention from './screens/Prevention';
+import Records from './screens/Records';
+import Profile from './screens/Profile';
+import VideoVisit from './screens/VideoVisit';
+import Library from './screens/Library';
+import Screening from './screens/Screening';
 import { apiService } from './services/api';
+import { findOwner, readRelations } from './lib/household';
+import { readLocal, writeLocal } from './lib/localStore';
 import { initCapacitorMobile, registerAndroidBackHandler } from './mobile/capacitorInit';
 
-function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [token, setToken] = useState(() => localStorage.getItem('patient_jwt_token'));
-  const [patient, setPatient] = useState(() => {
-    const saved = localStorage.getItem('selected_patient');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        return null;
-      }
-    }
+const TOKEN_KEY = 'patient_jwt_token';
+const SELECTED_KEY = 'selected_patient';
+const THEME_KEY = 'theme';
+const HOUSEHOLD_DONE_KEY = 'household-confirmed';
+
+const TABS = { home: Home, booking: Booking, health: Health, connect: Connect, prevention: Prevention };
+const SUB_SCREENS = { household: Household, records: Records, profile: Profile, video: VideoVisit, library: Library, screening: Screening };
+
+function readSelected() {
+  try {
+    return JSON.parse(localStorage.getItem(SELECTED_KEY) || 'null');
+  } catch {
     return null;
-  });
+  }
+}
 
-  const [isGuest, setIsGuest] = useState(false);
-  const [choosingProfile, setChoosingProfile] = useState(false);
-  const navStateRef = useRef({ isGuest, token, patient, activeTab });
-  navStateRef.current = { isGuest, token, patient, activeTab };
+function initialTheme() {
+  const saved = readLocal(THEME_KEY, null, { scoped: false });
+  if (saved) return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
-  // Khởi tạo Capacitor native shell & đăng ký nút Back phần cứng Android
+export default function App() {
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
+  const [guest, setGuest] = useState(false);
+  const [patients, setPatients] = useState(() => apiService.getStoredPatientProfiles());
+  const [patientsLoaded, setPatientsLoaded] = useState(false);
+  const [patient, setPatient] = useState(readSelected);
+  const [relations, setRelations] = useState(readRelations);
+  const [tab, setTabState] = useState('home');
+  const [tabParams, setTabParams] = useState({});
+  const [stack, setStack] = useState([]);
+  const [theme, setTheme] = useState(initialTheme);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+  const toastTimer = useRef(null);
+
   useEffect(() => {
-    initCapacitorMobile();
-    const unregisterBack = registerAndroidBackHandler(() => {
-      const state = navStateRef.current;
-      if (state.isGuest) {
-        setIsGuest(false);
-        return true;
-      }
-      if (state.token && state.patient && state.activeTab !== 'dashboard') {
-        setActiveTab('dashboard');
-        return true;
-      }
-      return false;
-    });
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#07111d' : '#f2f6f9');
+    writeLocal(THEME_KEY, theme, { scoped: false });
+  }, [theme]);
 
-    apiService.registerOnUnauthorized(() => {
-      handleLogout();
-    });
-
-    return () => {
-      unregisterBack();
-    };
+  const toast = useCallback((msg) => {
+    setToastMsg(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(''), 3200);
   }, []);
 
-  const handleLoginSuccess = (loginResult) => {
-    const nextToken = typeof loginResult === 'string' ? loginResult : loginResult?.accessToken;
-    if (!nextToken) {
-      return;
-    }
-
-    localStorage.setItem('patient_jwt_token', nextToken);
-    setToken(nextToken);
-
-    const patients = Array.isArray(loginResult?.patients) ? loginResult.patients : [];
-    if (patients.length === 1) {
-      handlePatientSelect(patients[0]);
-    } else if (patients.length > 1) {
-      localStorage.setItem('patient_profiles', JSON.stringify(patients));
-      setPatient(null);
-    }
-  };
-
-  const handlePatientSelect = (selectedPatient) => {
-    localStorage.setItem('selected_patient', JSON.stringify(selectedPatient));
-    setPatient(selectedPatient);
-    setChoosingProfile(false);
-    setActiveTab('dashboard');
-  };
-
-  const handlePatientUpdate = (updatedPatient) => {
-    localStorage.setItem('selected_patient', JSON.stringify(updatedPatient));
-    setPatient(updatedPatient);
-
-    const profilesRaw = localStorage.getItem('patient_profiles');
-    if (profilesRaw) {
-      try {
-        const profiles = JSON.parse(profilesRaw);
-        if (Array.isArray(profiles)) {
-          const updatedProfiles = profiles.map(p => p.id === updatedPatient.id ? updatedPatient : p);
-          localStorage.setItem('patient_profiles', JSON.stringify(updatedProfiles));
-        }
-      } catch (e) {
-        console.warn('Failed to update patient profiles list in storage:', e);
-      }
-    }
-  };
-
-  const handleLogout = () => {
+  const logout = useCallback(() => {
     apiService.clearPatientSession();
     setToken(null);
+    setPatients([]);
+    setPatientsLoaded(false);
     setPatient(null);
-    setChoosingProfile(false);
-    setActiveTab('dashboard');
+    setStack([]);
+    setTabState('home');
+  }, []);
+
+  const selectPatient = useCallback((p) => {
+    localStorage.setItem(SELECTED_KEY, JSON.stringify(p));
+    setPatient(p);
+  }, []);
+
+  const refreshPatients = useCallback(async () => {
+    const list = (await apiService.getPatientsList()) || [];
+    setPatients(list);
+    localStorage.setItem('patient_profiles', JSON.stringify(list));
+    setPatientsLoaded(true);
+    setPatient((current) => {
+      const next = list.find((p) => p.id === current?.id) || findOwner(list) || null;
+      if (next) localStorage.setItem(SELECTED_KEY, JSON.stringify(next));
+      return next;
+    });
+    return list;
+  }, []);
+
+  useEffect(() => {
+    apiService.registerOnUnauthorized(logout);
+    if (!token) return;
+    refreshPatients().catch(() => setPatientsLoaded(true));
+  }, [token, logout, refreshPatients]);
+
+  const go = useCallback((name, params = {}) => {
+    if (TABS[name]) {
+      setStack([]);
+      setTabState(name);
+      setTabParams(params);
+    } else {
+      setStack((s) => [...s, { name, params }]);
+    }
+    window.scrollTo(0, 0);
+  }, []);
+  const back = useCallback(() => setStack((s) => s.slice(0, -1)), []);
+  const setTab = useCallback((name) => go(name), [go]);
+
+  const navRef = useRef({});
+  navRef.current = { stack, tab, guest, pickerOpen };
+  useEffect(() => {
+    initCapacitorMobile();
+    return registerAndroidBackHandler(() => {
+      const s = navRef.current;
+      if (s.pickerOpen) return setPickerOpen(false), true;
+      if (s.guest) return setGuest(false), true;
+      if (s.stack.length) return back(), true;
+      if (s.tab !== 'home') return setTabState('home'), true;
+      return false;
+    });
+  }, [back]);
+
+  const owner = useMemo(() => findOwner(patients, relations), [patients, relations]);
+  const householdDone = readLocal(HOUSEHOLD_DONE_KEY, false);
+
+  const ctx = {
+    patients,
+    patient,
+    owner,
+    relations,
+    setRelations,
+    selectPatient,
+    refreshPatients,
+    go,
+    back,
+    setTab,
+    tabParams,
+    theme,
+    toggleTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+    openMemberPicker: () => setPickerOpen(true),
+    toast,
+    logout,
+    isGuest: guest,
+    finishHousehold: () => {
+      writeLocal(HOUSEHOLD_DONE_KEY, true);
+      setStack([]);
+      setTabState('home');
+    },
   };
 
-  if (isGuest) {
-    return (
-      <div className="guest-layout-wrapper" style={{ padding: '12px', minHeight: '100vh', backgroundColor: 'var(--color-bg)' }}>
-        <div style={{ maxWidth: '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 2px' }}>
-            <span style={{ fontWeight: 700, color: 'var(--color-primary)', fontSize: '0.95rem' }}>DAO CARE</span>
-            <button
-              type="button"
-              onClick={() => setIsGuest(false)}
-              style={{
-                backgroundColor: '#fff',
-                color: '#334155',
-                border: '1px solid var(--color-border)',
-                padding: '8px 14px',
-                borderRadius: '10px',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: '0.82rem',
-              }}
-            >
-              Quay lại Đăng nhập
-            </button>
-          </div>
-          <Booking setActiveTab={() => setIsGuest(false)} patient={null} />
-        </div>
-      </div>
-    );
-  }
-
-  if (!token) {
-    return <Login onLoginSuccess={handleLoginSuccess} onGuestBooking={() => setIsGuest(true)} />;
-  }
-
-  if (!patient || choosingProfile) {
-    return (
-      <PatientSelect
-        onPatientSelect={handlePatientSelect}
-        onLogout={handleLogout}
-        autoSelectSingle={!patient}
-        currentPatientId={patient?.id}
-        onBack={patient ? () => setChoosingProfile(false) : undefined}
-      />
+  let content;
+  if (guest) {
+    content = <Booking guest onExit={() => setGuest(false)} />;
+  } else if (!token) {
+    content = <Login onLoggedIn={(data) => setToken(data.accessToken)} onGuest={() => setGuest(true)} />;
+  } else if (!patientsLoaded && !patients.length) {
+    content = <div className="empty" style={{ paddingTop: 120 }}>Đang tải hồ sơ gia đình...</div>;
+  } else if (!patients.length || !patient || (!householdDone && !stack.length)) {
+    content = <Household onboarding />;
+  } else {
+    const top = stack[stack.length - 1];
+    const Sub = top && SUB_SCREENS[top.name];
+    const TabScreen = TABS[tab];
+    content = (
+      <>
+        {Sub ? <Sub key={`${top.name}-${stack.length}`} params={top.params} /> : <TabScreen key={`${tab}-${patient.id}`} params={tabParams} />}
+        {!(top && ['video', 'household'].includes(top.name)) && <BottomNav active={Sub ? null : tab} onChange={setTab} />}
+      </>
     );
   }
 
   return (
-    <Layout
-      activeTab={activeTab}
-      setActiveTab={setActiveTab}
-      patient={patient}
-      onLogout={handleLogout}
-      onSwitchProfile={() => setChoosingProfile(true)}
-    >
-      {activeTab === 'dashboard' && <Dashboard setActiveTab={setActiveTab} patient={patient} />}
-      {activeTab === 'booking' && <Booking setActiveTab={setActiveTab} patient={patient} />}
-      {activeTab === 'records' && <Records patient={patient} />}
-      {activeTab === 'health' && <Health patient={patient} />}
-      {activeTab === 'profile' && <Profile patient={patient} onPatientUpdate={handlePatientUpdate} />}
-    </Layout>
+    <AppContext.Provider value={ctx}>
+      <div className="app">
+        {content}
+        {pickerOpen && <MemberPickerSheet onClose={() => setPickerOpen(false)} />}
+        <Toast message={toastMsg} />
+      </div>
+    </AppContext.Provider>
   );
 }
-
-export default App;
