@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Bell, BookOpen, CalendarDays, FileText, MessageSquare, Phone, Plus, Syringe, Video, Activity } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Avatar, Sheet, Tag, ThemeToggle } from '../components/ui';
 import AppointmentSheet from '../components/AppointmentSheet';
 import { usePatientData } from '../lib/usePatientData';
 import { chipLabel, memberCaption } from '../lib/household';
-import { ageLabel, hhmm, initial, longDay, parseDateKey, relativeTime, shortDay } from '../lib/format';
-import { bpStatus, markTaken, parseBp, readTaken, todayDoses } from '../lib/health';
+import { ageLabel, hhmm, initial, longDay, parseDateKey, relativeTime, shortDay, toDateKey } from '../lib/format';
+import { mergeReadings, useHomeVitals } from '../lib/care';
+import { bpStatus, parseBp, slotOf, todayDoses } from '../lib/health';
+import { apiService } from '../services/api';
 import { ageInYears } from '../utils/vitals';
 import { TOOLS } from '../data/screeningTools';
 
@@ -35,25 +37,46 @@ function suggestTool(patient, bpState) {
 export default function Home() {
   const { patients, patient, owner, relations, selectPatient, go, toast } = useApp();
   const { visits, upcoming, careTeam, reload } = usePatientData(patient);
-  const [taken, setTaken] = useState(() => readTaken(patient.id));
+  const [intakes, setIntakes] = useState([]);
   const [showAppt, setShowAppt] = useState(false);
   const [showBell, setShowBell] = useState(false);
   const greetName = owner?.fullName || patient.fullName;
   const memberName = chipLabel(patient, owner, relations);
 
-  const bpVisits = useMemo(() => visits.filter((v) => parseBp(v.bloodPressure)), [visits]);
+  // Huyết áp mới nhất: gồm số đo tại nhà (máy đo / tự nhập) và tại phòng khám
+  const home = useHomeVitals(patient);
+  const bpVisits = useMemo(() => mergeReadings(visits, home.readings).filter((v) => parseBp(v.bloodPressure)), [visits, home.readings]);
+  const redAlert = home.alerts.find((a) => a.level === 'RED' && a.status === 'OPEN');
   const latestBp = bpVisits[0];
   const bpState = latestBp ? bpStatus(latestBp.bloodPressure, patient.dob) : null;
   const spark = bpVisits.slice(0, 7).reverse().map((v) => parseBp(v.bloodPressure).sys);
 
   const doses = useMemo(() => todayDoses(visits), [visits]);
-  const takenSet = new Set(taken);
+  // Liều đã uống lưu trên máy chủ: bác sĩ gia đình thấy tỷ lệ tuân thủ thuốc
+  const today = toDateKey();
+  const loadIntakes = useCallback(
+    () =>
+      apiService
+        .getIntakes(patient.id, today, today)
+        .then((list) => setIntakes(list || []))
+        .catch(() => setIntakes([])),
+    [patient.id, today],
+  );
+  useEffect(() => {
+    Promise.resolve().then(loadIntakes);
+  }, [loadIntakes]);
+  const takenSet = new Set(doses.filter((d) => intakes.some((i) => i.medicationName === d.name && i.slot === slotOf(d.time))).map((d) => d.id));
   const done = doses.filter((d) => takenSet.has(d.id)).length;
   const nextTime = doses.find((d) => !takenSet.has(d.id))?.time;
-  const takeNext = () => {
-    const ids = doses.filter((d) => d.time === nextTime).map((d) => d.id);
-    setTaken(markTaken(patient.id, ids));
-    toast(`Đã ghi nhận liều ${nextTime}.`);
+  const takeNext = async () => {
+    const due = doses.filter((d) => d.time === nextTime);
+    try {
+      await Promise.all(due.map((d) => apiService.toggleIntake(patient.id, { medicationName: d.name, doseDate: today, slot: slotOf(d.time), taken: true })));
+      await loadIntakes();
+      toast(`Đã ghi nhận liều ${nextTime}.`);
+    } catch (err) {
+      toast(err.message);
+    }
   };
 
   const tool = suggestTool(patient, bpState);
@@ -63,7 +86,9 @@ export default function Home() {
 
   const alerts = [
     upcoming && { key: 'appt', text: `Lịch hẹn ${shortDay(apptDate)} lúc ${hhmm(upcoming.startTime)}`, action: () => setShowAppt(true) },
-    bpState === 'high' && { key: 'bp', text: `Huyết áp ${latestBp.bloodPressure} mmHg vượt ngưỡng`, action: () => go('health') },
+    redAlert
+      ? { key: 'red', text: `${redAlert.message.split(' · ')[0]} · điều dưỡng sẽ gọi lại trong 15 phút`, action: () => go('health') }
+      : bpState === 'high' && { key: 'bp', text: `Huyết áp ${latestBp.bloodPressure} mmHg vượt ngưỡng`, action: () => go('health') },
     nextTime && { key: 'med', text: `Còn liều thuốc ${nextTime} chưa uống`, action: null },
   ].filter(Boolean);
 

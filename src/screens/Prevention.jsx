@@ -1,16 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BookOpen } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
 import { SCREENINGS, VACCINES } from '../data/prevention';
 import { ARTICLES } from '../data/library';
 import { TOOLS, LEVEL_TAG } from '../data/screeningTools';
-import { readPatientMap, updatePatientMap } from '../lib/localStore';
+import { declaredFromServer, screeningResultsFromServer } from '../lib/care';
+import { apiService } from '../services/api';
 import { dayMonth, fullDate, toDateKey } from '../lib/format';
 import { ageInYears } from '../utils/vitals';
 
-const DECLARED_KEY = 'vaccines-declared';
-export const SCREENING_RESULTS_KEY = 'screening-results';
 const SOON_DAYS = 30;
 
 const addMonths = (date, months) => {
@@ -57,7 +56,22 @@ const STATUS = {
 export default function Prevention() {
   const { patient, go, toast } = useApp();
   const [tab, setTab] = useState('vaccine');
-  const [declared, setDeclared] = useState(() => readPatientMap(DECLARED_KEY, patient.id, {}));
+  const [declared, setDeclared] = useState({});
+  const [results, setResults] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  // Sổ tiêm & kết quả sàng lọc lưu trên máy chủ: bác sĩ gia đình cùng xem được
+  const load = useCallback(async () => {
+    const [vax, screens] = await Promise.all([
+      apiService.getVaccinations(patient.id).catch(() => []),
+      apiService.getScreenings(patient.id).catch(() => []),
+    ]);
+    setDeclared(declaredFromServer(vax));
+    setResults(screeningResultsFromServer(screens));
+  }, [patient.id]);
+  useEffect(() => {
+    Promise.resolve().then(load);
+  }, [load]);
   const [declaring, setDeclaring] = useState(false);
   const [form, setForm] = useState({ id: '', date: toDateKey() });
   const age = ageInYears(patient.dob);
@@ -68,15 +82,28 @@ export default function Prevention() {
   const visible = plan.filter((p) => p.status !== 'later').slice(0, 12);
 
   const screenings = SCREENINGS.filter((s) => (s.sex ? s.sex === patient.gender : true) && (age == null || ((s.minAge == null || age >= s.minAge) && (s.maxAge == null || age <= s.maxAge))));
-  const results = readPatientMap(SCREENING_RESULTS_KEY, patient.id, {});
 
-  const saveDeclare = (e) => {
+  const saveDeclare = async (e) => {
     e.preventDefault();
     if (!form.id) return toast('Chọn mũi tiêm cần khai báo.');
-    const next = updatePatientMap(DECLARED_KEY, patient.id, (cur) => ({ ...cur, [form.id]: [...(cur[form.id] || []), form.date] }), {});
-    setDeclared(next);
-    setDeclaring(false);
-    toast('Đã lưu mũi tiêm vào sổ của thành viên.');
+    const vaccine = VACCINES.find((v) => v.id === form.id);
+    const dose = Number(/(\d+)\s*$/.exec(form.id)?.[1]) || 1;
+    setSaving(true);
+    try {
+      await apiService.addVaccination(patient.id, {
+        vaccineCode: form.id,
+        vaccineName: vaccine ? `${vaccine.name} · ${vaccine.dose}` : form.id,
+        doseNo: dose,
+        administeredAt: form.date,
+      });
+      await load();
+      setDeclaring(false);
+      toast('Đã lưu mũi tiêm vào sổ của thành viên.');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const book = (note) => go('booking', { need: 'Tiêm chủng', note });
@@ -238,7 +265,7 @@ export default function Prevention() {
               <input className="input" type="date" max={toDateKey()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </label>
             <p className="hint">Lưu trên điện thoại này. Mang sổ tiêm chủng khi đi khám để bác sĩ cập nhật vào hồ sơ.</p>
-            <button type="submit" className="btn btn--primary btn--block">
+            <button type="submit" className="btn btn--primary btn--block" disabled={saving}>
               Lưu mũi tiêm
             </button>
           </form>

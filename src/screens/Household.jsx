@@ -3,14 +3,14 @@ import { ChevronLeft } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { apiService } from '../services/api';
 import { Avatar, Sheet, Tag, ThemeToggle } from '../components/ui';
-import { RELATIONS, findOwner, relationOf, saveRelation } from '../lib/household';
+import { RELATIONS, findOwner, relationOf, saveRelation, saveRelationRemote } from '../lib/household';
 import { ageLabel } from '../lib/format';
 
 const EMPTY = { fullName: '', dob: '', gender: 'FEMALE', relation: 'Mẹ' };
 
 /** Bước 1/4 · Thành viên — tạo hộ gia đình (mỗi người một mã định danh toàn hệ thống). */
 export default function Household({ onboarding = false }) {
-  const { patients, relations, setRelations, refreshPatients, selectPatient, finishHousehold, back, logout } = useApp();
+  const { patients, relations, setRelations, refreshPatients, selectPatient, finishHousehold, back, logout, toast } = useApp();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -37,6 +37,7 @@ export default function Household({ onboarding = false }) {
         email: phone ? undefined : account.email || undefined,
       });
       setRelations(saveRelation(created.id, mustAddFirst ? 'Chủ hộ' : form.relation));
+      await saveRelationRemote(created.id, form.relation).catch(() => {});
       await refreshPatients();
       setAdding(false);
       setForm(EMPTY);
@@ -159,6 +160,7 @@ export default function Household({ onboarding = false }) {
                 className={`pill-chip${relationOf(editing, owner, relations) === r ? ' is-selected' : ''}`}
                 onClick={() => {
                   setRelations(saveRelation(editing.id, r));
+                  saveRelationRemote(editing.id, r).catch((err) => toast(err.message));
                   setEditing(null);
                 }}
               >

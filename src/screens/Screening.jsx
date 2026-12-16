@@ -3,8 +3,8 @@ import { AlertTriangle } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { MemberSwitch, Tag, TopBar } from '../components/ui';
 import { LEVEL_TAG, TOOLS, classifyBmi, classifyHomeBp } from '../data/screeningTools';
-import { updatePatientMap } from '../lib/localStore';
-import { SCREENING_RESULTS_KEY } from './Prevention';
+import { LEVEL_TO_API } from '../lib/care';
+import { apiService } from '../services/api';
 import { usePatientData } from '../lib/usePatientData';
 
 const resolve = (v, ctx) => (typeof v === 'function' ? v(ctx) : v);
@@ -140,10 +140,21 @@ export default function Screening({ params = {} }) {
     tabsRef.current?.querySelector('.is-active')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }, [toolId]);
 
-  const save = () => {
+  const save = async () => {
     if (!result) return toast('Hãy trả lời hết các câu hỏi trước.');
-    updatePatientMap(SCREENING_RESULTS_KEY, patient.id, (cur) => ({ ...cur, [tool.id]: { ...result, title: tool.title, at: new Date().toISOString() } }), {});
-    toast('Đã lưu kết quả vào hồ sơ của thành viên trên máy này.');
+    const score = Number(/^([\d.,]+)/.exec(String(result.value || ''))?.[1]?.replace(',', '.'));
+    try {
+      await apiService.addScreening(patient.id, {
+        toolId: tool.id,
+        toolName: tool.title,
+        score: Number.isFinite(score) ? score : undefined,
+        level: LEVEL_TO_API[result.level] || 'LOW',
+        summary: [result.label, result.value].filter(Boolean).join(' · ').slice(0, 500),
+      });
+      toast('Đã lưu kết quả vào hồ sơ · bác sĩ gia đình xem được.');
+    } catch (err) {
+      toast(err.message);
+    }
   };
 
   return (

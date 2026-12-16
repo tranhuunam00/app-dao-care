@@ -1,13 +1,90 @@
 import { ageInYears } from '../utils/vitals';
+import { apiService } from '../services/api';
 import { givenName } from './format';
 import { readLocal, writeLocal } from './localStore';
 
-/** Quan hệ với chủ hộ (lưu trên máy: backend chưa có trường quan hệ hộ gia đình). */
+/** Quan hệ với chủ hộ: lưu ở hộ gia đình trên máy chủ (/care/households), giữ bản sao trên máy để mở app nhanh. */
 export const RELATIONS = ['Chủ hộ', 'Bố', 'Mẹ', 'Vợ', 'Chồng', 'Con', 'Ông', 'Bà', 'Anh', 'Chị', 'Em', 'Cháu', 'Khác'];
 const OWNER = 'Chủ hộ';
 const RELATIONS_KEY = 'relations';
 
 export const readRelations = () => readLocal(RELATIONS_KEY, {});
+
+/* Ánh xạ nhãn trên app ↔ mã quan hệ của máy chủ (theo giới tính) */
+const TO_API = {
+  'Chủ hộ': 'OWNER',
+  Bố: 'PARENT',
+  Mẹ: 'PARENT',
+  Vợ: 'SPOUSE',
+  Chồng: 'SPOUSE',
+  Con: 'CHILD',
+  Ông: 'GRANDPARENT',
+  Bà: 'GRANDPARENT',
+  Anh: 'SIBLING',
+  Chị: 'SIBLING',
+  Em: 'SIBLING',
+  Cháu: 'GRANDCHILD',
+  Khác: 'OTHER',
+};
+function labelFromApi(relation, gender) {
+  const female = gender === 'FEMALE';
+  switch (relation) {
+    case 'OWNER':
+      return OWNER;
+    case 'SPOUSE':
+      return female ? 'Vợ' : 'Chồng';
+    case 'PARENT':
+      return female ? 'Mẹ' : 'Bố';
+    case 'GRANDPARENT':
+      return female ? 'Bà' : 'Ông';
+    case 'CHILD':
+      return 'Con';
+    case 'GRANDCHILD':
+      return 'Cháu';
+    case 'SIBLING':
+      return female ? 'Chị' : 'Anh';
+    default:
+      return 'Khác';
+  }
+}
+
+let household = null;
+export const currentHousehold = () => household;
+
+/**
+ * Đồng bộ hộ gia đình với máy chủ: tạo hộ nếu chưa có (chủ hộ = hồ sơ chủ tài khoản),
+ * thêm các hồ sơ của tài khoản chưa thuộc hộ, rồi lấy quan hệ từ máy chủ làm chuẩn.
+ */
+export async function syncHousehold(patients) {
+  if (!patients?.length) return null;
+  const local = readRelations();
+  let hh = await apiService.getMyHousehold().catch(() => null);
+  if (!hh) hh = await apiService.createHousehold(findOwner(patients, local).id).catch(() => null);
+  if (!hh) return null;
+  const inHousehold = new Set(hh.members.map((m) => m.patientId).filter(Boolean));
+  const missing = patients.filter((p) => !inHousehold.has(p.id));
+  for (const p of missing) {
+    const relation = TO_API[local[p.id]] && local[p.id] !== OWNER ? TO_API[local[p.id]] : 'OTHER';
+    hh = (await apiService.addHouseholdMember(hh.id, { patientId: p.id, relation }).catch(() => null)) || hh;
+  }
+  household = hh;
+  const map = {};
+  hh.members.forEach((m) => {
+    if (m.patientId) map[m.patientId] = labelFromApi(m.relation, m.patient?.gender);
+  });
+  writeLocal(RELATIONS_KEY, map);
+  return map;
+}
+
+/** Lưu quan hệ lên máy chủ (đổi chủ hộ chỉ nhân viên phòng khám làm được). */
+export async function saveRelationRemote(patientId, relation) {
+  if (!household || relation === OWNER || !TO_API[relation]) return;
+  const member = household.members.find((m) => m.patientId === patientId);
+  if (member?.relation === 'OWNER') return;
+  household = member
+    ? await apiService.updateHouseholdMember(member.id, { relation: TO_API[relation] })
+    : await apiService.addHouseholdMember(household.id, { patientId, relation: TO_API[relation] });
+}
 
 export function saveRelation(patientId, relation) {
   const all = readRelations();

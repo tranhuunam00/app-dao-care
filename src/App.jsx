@@ -14,7 +14,7 @@ import VideoVisit from './screens/VideoVisit';
 import Library from './screens/Library';
 import Screening from './screens/Screening';
 import { apiService } from './services/api';
-import { findOwner, readRelations } from './lib/household';
+import { findOwner, readRelations, syncHousehold } from './lib/household';
 import { readLocal, writeLocal } from './lib/localStore';
 import { initCapacitorMobile, registerAndroidBackHandler } from './mobile/capacitorInit';
 
@@ -87,6 +87,10 @@ export default function App() {
     setPatients(list);
     localStorage.setItem('patient_profiles', JSON.stringify(list));
     setPatientsLoaded(true);
+    // Quan hệ trong hộ lấy từ máy chủ (không chặn việc mở app)
+    syncHousehold(list)
+      .then((map) => map && setRelations(map))
+      .catch(() => {});
     setPatient((current) => {
       const next = list.find((p) => p.id === current?.id) || findOwner(list) || null;
       if (next) localStorage.setItem(SELECTED_KEY, JSON.stringify(next));

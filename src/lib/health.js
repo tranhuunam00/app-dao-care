@@ -80,6 +80,9 @@ export function todayDoses(visits) {
   return doses.sort((a, b) => a.time.localeCompare(b.time));
 }
 
+/** Buổi uống theo giờ trong lịch (khớp slot của máy chủ). */
+export const slotOf = (time) => (time < '11:00' ? 'MORNING' : time < '15:00' ? 'NOON' : time < '19:00' ? 'EVENING' : 'NIGHT');
+
 const TAKEN_KEY = 'doses-taken';
 export const readTaken = (patientId) => readPatientMap(TAKEN_KEY, patientId, {})[toDateKey()] || [];
 export function markTaken(patientId, doseIds) {

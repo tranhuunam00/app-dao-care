@@ -343,5 +343,43 @@ export const apiService = {
     } catch {
       return null;
     }
-  }
+  },
+
+  /* ---------- Chăm sóc hộ gia đình (module care) ---------- */
+  getMyHousehold: async () => apiFetch('/care/households/mine'),
+  createHousehold: async (ownerPatientId) =>
+    apiFetch('/care/households', { method: 'POST', body: JSON.stringify({ ownerPatientId }) }),
+  addHouseholdMember: async (householdId, body) =>
+    apiFetch(`/care/households/${householdId}/members`, { method: 'POST', body: JSON.stringify(body) }),
+  updateHouseholdMember: async (memberId, body) =>
+    apiFetch(`/care/household-members/${memberId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  getHomeVitals: async (patientId, days = 90) => apiFetch(`/care/patients/${patientId}/vitals?days=${days}`),
+  recordVital: async (patientId, body) =>
+    apiFetch(`/care/patients/${patientId}/vitals`, { method: 'POST', body: JSON.stringify(body) }),
+  getCareAlerts: async (patientId) => apiFetch(`/care/patients/${patientId}/alerts`),
+
+  getReferrals: async (patientId) => apiFetch(`/care/patients/${patientId}/referrals`),
+  uploadReferralResult: async (referralId, file) => {
+    const form = new FormData();
+    form.append('file', file);
+    const token = getAuthToken();
+    const res = await fetch(`${BASE_URL}/upload`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form });
+    if (!res.ok) throw new Error('Không tải được tệp lên. Vui lòng thử lại.');
+    const { url } = await res.json();
+    return apiFetch(`/care/referrals/${referralId}/patient-upload`, { method: 'POST', body: JSON.stringify({ attachmentUrl: url }) });
+  },
+
+  getVaccinations: async (patientId) => apiFetch(`/care/patients/${patientId}/vaccinations`),
+  addVaccination: async (patientId, body) =>
+    apiFetch(`/care/patients/${patientId}/vaccinations`, { method: 'POST', body: JSON.stringify(body) }),
+  deleteVaccination: async (id) => apiFetch(`/care/vaccinations/${id}`, { method: 'DELETE' }),
+
+  getScreenings: async (patientId) => apiFetch(`/care/patients/${patientId}/screenings`),
+  addScreening: async (patientId, body) =>
+    apiFetch(`/care/patients/${patientId}/screenings`, { method: 'POST', body: JSON.stringify(body) }),
+
+  getIntakes: async (patientId, from, to) => apiFetch(`/care/patients/${patientId}/intakes?from=${from}&to=${to}`),
+  toggleIntake: async (patientId, body) =>
+    apiFetch(`/care/patients/${patientId}/intakes`, { method: 'POST', body: JSON.stringify(body) }),
 };

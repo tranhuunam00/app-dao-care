@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, FileText, Pill, Phone } from 'lucide-react';
+import { AlertTriangle, FileText, Pill, Phone, Plus } from 'lucide-react';
 import { useApp } from '../AppContext';
-import { MemberSwitch, Tag, TopBar } from '../components/ui';
+import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
+import { mergeReadings, useHomeVitals } from '../lib/care';
 import { usePatientData } from '../lib/usePatientData';
 import { STATUS_TAG, SYSTOLIC_ALERT, bpStatus, parseBp, pulseStatus, spo2Status } from '../lib/health';
 import { dayMonth, fullDate } from '../lib/format';
@@ -68,9 +69,80 @@ function TrendChart({ points, limit, limitLabel, below }) {
   );
 }
 
+const ENTRY_TYPES = [
+  { key: 'BLOOD_PRESSURE', label: 'Huyết áp' },
+  { key: 'GLUCOSE', label: 'Đường huyết' },
+  { key: 'PULSE', label: 'Nhịp tim' },
+  { key: 'SPO2', label: 'SpO2' },
+];
+
+/** Nhập chỉ số tự đo tại nhà; vượt ngưỡng 2 lần liên tiếp thì máy chủ báo đỏ cho điều dưỡng. */
+function VitalEntrySheet({ onClose, onSave, initialType }) {
+  const [type, setType] = useState(initialType);
+  const [sys, setSys] = useState('');
+  const [dia, setDia] = useState('');
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const isBp = type === 'BLOOD_PRESSURE';
+  const valid = isBp ? Number(sys) >= 50 && Number(dia) >= 30 : Number(String(value).replace(',', '.')) > 0;
+
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(isBp ? { type, systolic: Number(sys), diastolic: Number(dia) } : { type, value: Number(String(value).replace(',', '.')) });
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title="Nhập chỉ số tại nhà" onClose={onClose}>
+      <div className="segmented">
+        {ENTRY_TYPES.map((t) => (
+          <button key={t.key} type="button" className={type === t.key ? 'is-active' : ''} onClick={() => setType(t.key)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {isBp ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label className="field">
+            <span>Tâm thu (số trên)</span>
+            <input className="input" inputMode="numeric" value={sys} onChange={(e) => setSys(e.target.value.replace(/\D/g, ''))} placeholder="120" />
+          </label>
+          <label className="field">
+            <span>Tâm trương (số dưới)</span>
+            <input className="input" inputMode="numeric" value={dia} onChange={(e) => setDia(e.target.value.replace(/\D/g, ''))} placeholder="80" />
+          </label>
+        </div>
+      ) : (
+        <label className="field">
+          <span>{type === 'GLUCOSE' ? 'Đường huyết (mmol/L)' : type === 'PULSE' ? 'Nhịp tim (lần/phút)' : 'SpO2 (%)'}</span>
+          <input className="input" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={type === 'GLUCOSE' ? '6,5' : type === 'PULSE' ? '78' : '97'} />
+        </label>
+      )}
+      {error && <p className="hint" style={{ color: 'var(--red)' }}>{error}</p>}
+      <button type="button" className="btn btn--primary btn--block" disabled={!valid || saving} onClick={submit}>
+        {saving ? 'Đang lưu...' : 'Lưu chỉ số'}
+      </button>
+      <p className="hint">Chỉ số được gửi tới bác sĩ gia đình. Vượt ngưỡng 2 lần liên tiếp, điều dưỡng sẽ gọi lại trong 15 phút.</p>
+    </Sheet>
+  );
+}
+
 export default function Health() {
-  const { patient, go } = useApp();
-  const { visits, loading, careTeam } = usePatientData(patient);
+  const { patient, go, toast } = useApp();
+  const { visits: clinicVisits, loading: visitsLoading, careTeam } = usePatientData(patient);
+  const home = useHomeVitals(patient);
+  const [entryOpen, setEntryOpen] = useState(false);
+  const visits = useMemo(() => mergeReadings(clinicVisits, home.readings), [clinicVisits, home.readings]);
+  const loading = visitsLoading || home.loading;
+  const redAlert = home.alerts.find((a) => a.level === 'RED' && a.status !== 'RESOLVED');
   const [metric, setMetric] = useState('bp');
   const [range, setRange] = useState('30');
   const def = METRICS.find((m) => m.key === metric);
@@ -96,9 +168,16 @@ export default function Health() {
 
   const limit = threshold(metric, patient.dob);
   const bpSeries = visits.filter((v) => parseBp(v.bloodPressure)).slice(0, 2);
-  const twiceHigh = bpSeries.length === 2 && bpSeries.every((v) => bpStatus(v.bloodPressure, patient.dob) === 'high');
+  const twiceHigh = !redAlert && bpSeries.length === 2 && bpSeries.every((v) => bpStatus(v.bloodPressure, patient.dob) === 'high');
 
-  const timeline = visits
+  const saveVital = async (body) => {
+    const res = await home.record(body);
+    if (res?.alert) toast('Vượt ngưỡng 2 lần liên tiếp · đã báo điều dưỡng gọi lại trong 15 phút');
+    else if (res?.vital?.isAbnormal) toast('Chỉ số vượt ngưỡng. Hãy nghỉ ngơi và đo lại sau 15 phút.');
+    else toast('Đã lưu chỉ số');
+  };
+
+  const timeline = clinicVisits
     .flatMap((v) => {
       const items = [];
       (v.prescriptions || []).slice(0, 1).forEach((rx) =>
@@ -111,7 +190,15 @@ export default function Health() {
 
   return (
     <div className="screen">
-      <TopBar title="Hồ sơ sức khỏe" sub={<MemberSwitch />} />
+      <TopBar
+        title="Hồ sơ sức khỏe"
+        sub={<MemberSwitch />}
+        right={
+          <button type="button" className="icon-btn" aria-label="Nhập chỉ số tại nhà" onClick={() => setEntryOpen(true)}>
+            <Plus size={20} />
+          </button>
+        }
+      />
 
       <div className="vital-grid">
         {METRICS.map((m) => {
@@ -148,12 +235,40 @@ export default function Health() {
           </label>
         </div>
         {metric === 'glucose' && !series.length ? (
-          <div className="empty">Đường huyết sẽ hiện khi có kết quả xét nghiệm hoặc máy đo kết nối.</div>
+          <div className="empty">
+            Chưa có số đo đường huyết.{' '}
+            <button type="button" className="link" onClick={() => setEntryOpen(true)}>
+              Nhập chỉ số
+            </button>
+          </div>
         ) : (
           <TrendChart points={series} limit={limit} limitLabel={limit != null ? `Ngưỡng ${limit}` : ''} below={metric === 'spo2'} />
         )}
-        {metric === 'bp' && <p className="hint">Biểu đồ dùng huyết áp tâm thu (số trên).</p>}
+        {metric === 'bp' && <p className="hint">Biểu đồ dùng huyết áp tâm thu (số trên), gồm số đo tại nhà và tại phòng khám.</p>}
+        <button type="button" className="btn btn--outline btn--block btn--sm" style={{ marginTop: 10 }} onClick={() => setEntryOpen(true)}>
+          <Plus size={16} /> Nhập {def.label.toLowerCase()} hôm nay
+        </button>
       </section>
+
+      {redAlert && (
+        <div className="danger-card" role="alert">
+          <AlertTriangle size={20} />
+          <div style={{ flex: 1 }}>
+            <b>{redAlert.status === 'CALLED' ? 'Điều dưỡng đã liên hệ' : 'Cảnh báo đỏ · đã báo nhóm chăm sóc'}</b>
+            <span style={{ fontSize: 14 }}>
+              {redAlert.message}.{' '}
+              {redAlert.status === 'CALLED'
+                ? `${redAlert.handledByName || 'Nhóm chăm sóc'} đã gọi lại${redAlert.note ? `: ${redAlert.note}` : ''}.`
+                : `${careTeam.nurse?.fullName || 'Điều dưỡng'} sẽ gọi lại trong 15 phút.`}
+            </span>
+            {careTeam.branch?.hotline && (
+              <a className="link" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }} href={`tel:${careTeam.branch.hotline}`}>
+                <Phone size={14} /> Gọi {careTeam.branch.hotline}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
 
       {twiceHigh && (
         <div className="danger-card" role="alert">
@@ -192,8 +307,15 @@ export default function Health() {
         ) : (
           <div className="empty">{loading ? 'Đang tải...' : 'Chưa có lượt khám nào.'}</div>
         )}
-        {visits[0] && <p className="hint">Lần khám gần nhất: {fullDate(visits[0].createdAt)}</p>}
+        {clinicVisits[0] && <p className="hint">Lần khám gần nhất: {fullDate(clinicVisits[0].createdAt)}</p>}
       </section>
+      {entryOpen && (
+        <VitalEntrySheet
+          initialType={{ bp: 'BLOOD_PRESSURE', glucose: 'GLUCOSE', pulse: 'PULSE', spo2: 'SPO2' }[metric]}
+          onClose={() => setEntryOpen(false)}
+          onSave={saveVital}
+        />
+      )}
     </div>
   );
 }
