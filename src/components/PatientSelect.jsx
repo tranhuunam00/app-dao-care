@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, Search, LogOut, ArrowRight, Activity, UserPlus, ArrowLeft } from 'lucide-react';
+import { User, Search, LogOut, ArrowRight, UserPlus, ArrowLeft } from 'lucide-react';
 import { apiService, formatDbDateToDisplay } from '../services/api';
 import './PatientSelect.css';
 
@@ -113,7 +113,7 @@ export default function PatientSelect({ onPatientSelect, onLogout, onBack, autoS
       <div className="patient-select-card shadow-card">
         <div className="patient-select-header">
           <div className="select-logo">
-            <Activity size={28} />
+            <img className="brand-logo-img" src="/brand/dcare-mark.png" alt="D-CARE" draggable={false} />
           </div>
           <h2 className="select-title">Hồ sơ khám của gia đình</h2>
           <p className="select-subtitle">

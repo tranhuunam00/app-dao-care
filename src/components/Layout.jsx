@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Home, Calendar, FileText, Heart, LogOut, User, Users } from 'lucide-react';
+import { Home, Calendar, FileText, Heart, LogOut, User, Users } from 'lucide-react';
 import './Layout.css';
 
 export default function Layout({ activeTab, setActiveTab, patient, onLogout, onSwitchProfile, children }) {
@@ -9,7 +9,7 @@ export default function Layout({ activeTab, setActiveTab, patient, onLogout, onS
       <aside className="desktop-sidebar">
         <div className="sidebar-brand">
           <div className="brand-logo">
-            <Activity size={24} />
+            <img className="brand-logo-img" src="/brand/dcare-mark.png" alt="D-CARE" draggable={false} />
           </div>
           <div>
             <h1 className="brand-title">DAO CARE</h1>
@@ -84,7 +84,7 @@ export default function Layout({ activeTab, setActiveTab, patient, onLogout, onS
       <header className="mobile-header">
         <div className="brand-mini">
           <div className="brand-logo-mini">
-            <Activity size={20} />
+            <img className="brand-logo-img" src="/brand/dcare-mark.png" alt="D-CARE" draggable={false} />
           </div>
           <span className="brand-title-mini">DAO CARE</span>
         </div>

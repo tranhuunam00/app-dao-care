@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, Phone, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Phone, ShieldAlert } from 'lucide-react';
 import { apiService } from '../services/api';
 import { isNativeMobileApp } from '../mobile/capacitorInit';
 import './Login.css';
@@ -168,7 +168,7 @@ export default function Login({ onLoginSuccess, onGuestBooking }) {
       <div className="login-card shadow-card">
         <div className="login-header">
           <div className="login-logo">
-            <Activity size={32} />
+            <img className="brand-logo-img" src="/brand/dcare-mark.png" alt="D-CARE" draggable={false} />
           </div>
           <h1 className="login-title">DAO CARE</h1>
           <p className="login-subtitle">{mode === 'register' ? 'Tạo tài khoản bệnh nhân' : 'Cổng Thông Tin Bệnh Nhân'}</p>

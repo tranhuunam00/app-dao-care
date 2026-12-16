@@ -176,3 +176,11 @@ button {
   background-color: #0f172a;
 }
 
+
+/* Logo D-CARE (public/brand/dcare-mark.png, nền trắng) lấp đầy ô logo */
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
