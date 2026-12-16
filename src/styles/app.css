@@ -399,10 +399,12 @@ img { display: block; max-width: 100%; }
 .summary-row b { text-align: right; }
 
 /* ================= HỒ SƠ SỨC KHỎE ================= */
-.vital-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.vital-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; text-align: left; }
+.vital-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.vital-tile { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; text-align: left; }
 .vital-tile.is-selected { border: 1.5px solid var(--teal); }
-.vital-tile__head { display: flex; justify-content: space-between; align-items: center; gap: 6px; white-space: nowrap; font-size: 14px; color: var(--text-2); margin-bottom: 2px; }
+.vital-tile__head { display: flex; justify-content: space-between; align-items: center; gap: 6px; white-space: nowrap; font-size: 13.5px; color: var(--text-2); margin-bottom: 2px; min-width: 0; }
+.vital-tile__head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vital-tile__head .tag { flex: none; padding: 1px 7px; font-size: 11.5px; }
 .vital-tile__value { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
 .vital-tile__value.is-high { color: var(--red); }
 .vital-tile__value small { font-size: 13px; font-weight: 500; color: var(--text-2); letter-spacing: 0; margin-left: 3px; }
@@ -426,7 +428,7 @@ img { display: block; max-width: 100%; }
 .referral__body { display: flex; gap: 14px; align-items: center; }
 .referral__qr { width: 108px; height: 108px; border-radius: 14px; background: #fff; flex: none; display: flex; align-items: center; justify-content: center; color: var(--navy); }
 .referral__qr.is-empty { background: rgba(255, 255, 255, 0.08); color: var(--navy-muted); }
-.referral__title { font-size: 20px; font-weight: 700; }
+.referral__title { font-size: 18px; font-weight: 700; line-height: 1.25; }
 .referral__to { color: #c4d3e6; }
 .referral__note { font-size: 13.5px; color: #c4d3e6; line-height: 1.5; }
 .loop-steps { display: flex; flex-direction: column; }
@@ -441,8 +443,8 @@ img { display: block; max-width: 100%; }
 .loop-step b { display: block; font-size: 15px; }
 .loop-step small { font-size: 13px; color: var(--text-2); }
 .loop-step.is-todo b { color: var(--text-2); }
-.action-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.action-tile { min-height: 78px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-size: 15px; border: 1px solid var(--border); background: var(--surface); }
+.action-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.action-tile { min-width: 0; min-height: 78px; padding: 10px 8px; text-align: center; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-size: 13.5px; line-height: 1.25; border: 1px solid var(--border); background: var(--surface); }
 .action-tile--primary { background: var(--teal); border-color: var(--teal); color: var(--teal-text); }
 .mint-row { display: flex; align-items: center; gap: 12px; background: var(--mint-soft); border-radius: 18px; padding: 14px 16px; width: 100%; text-align: left; }
 .mint-row svg { color: var(--teal); flex: none; }

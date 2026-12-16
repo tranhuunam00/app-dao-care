@@ -121,8 +121,8 @@ export default function Health() {
           return (
             <button key={m.key} type="button" className={`vital-tile${metric === m.key ? ' is-selected' : ''}`} onClick={() => setMetric(m.key)}>
               <div className="vital-tile__head">
-                {m.label}
-                {tag ? <Tag tone={tag.tone}>{tag.label}</Tag> : <Tag>{loading ? '...' : 'Chưa đo'}</Tag>}
+                <span>{m.label}</span>
+                {tag ? <Tag tone={tag.tone}>{tag.label}</Tag> : loading ? <Tag>...</Tag> : null}
               </div>
               <div className={`vital-tile__value${st === 'high' ? ' is-high' : ''}`}>
                 {v ? m.show(v) : '--'}

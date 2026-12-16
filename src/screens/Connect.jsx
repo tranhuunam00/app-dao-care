@@ -26,14 +26,14 @@ export default function Connect() {
       <section className="referral">
         <div className="referral__head">
           <span>Phiếu chuyển tuyến điện tử</span>
-          <span>{open ? '' : 'Chưa có phiếu'}</span>
+          <span>{open ? '' : '—'}</span>
         </div>
         <div className="referral__body">
           <div className="referral__qr is-empty">
             <QrCode size={64} strokeWidth={1.2} />
           </div>
           <div>
-            <div className="referral__title">Chưa có phiếu đang mở</div>
+            <div className="referral__title">Chưa có phiếu</div>
             <div className="referral__to">→ Bệnh viện đối tác</div>
             <div style={{ marginTop: 6 }}>
               <Tag tone="mint">Hiệu lực 72 giờ · OTP</Tag>
