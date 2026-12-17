@@ -41,6 +41,17 @@ export function formatDisplayDateToDb(displayDate) {
 }
 
 
+const PATIENT_ROLE = 'PATIENT';
+const STAFF_ACCOUNT_MESSAGE = 'Đây là tài khoản nhân viên. Vui lòng đăng nhập ở trang quản lý phòng khám, không dùng ứng dụng bệnh nhân.';
+
+/** App chỉ dành cho người bệnh: chặn tài khoản nhân viên trước khi lưu phiên. */
+async function assertPatientAccount(accessToken) {
+  const res = await fetch(`${BASE_URL}/auth/me`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new Error('Đăng nhập thành công nhưng không tải được thông tin tài khoản. Vui lòng thử lại.');
+  const me = await res.json();
+  if (me?.roleName !== PATIENT_ROLE) throw new Error(STAFF_ACCOUNT_MESSAGE);
+}
+
 // Get auth token directly from localStorage
 function getAuthToken() {
   return localStorage.getItem(PATIENT_TOKEN_KEY);
@@ -149,8 +160,9 @@ export const apiService = {
     if (!res.ok) {
       if (res.status === 401) {
         const detail = await res.json().catch(() => null);
+        // Giữ lời máy chủ khi có lý do riêng (bị khóa, tài khoản nhân viên dùng email)
         throw new Error(
-          /vô hiệu hóa|khóa/i.test(detail?.message || '')
+          /vô hiệu hóa|khóa|nhân viên/i.test(detail?.message || '')
             ? detail.message
             : 'Sai thông tin đăng nhập hoặc mật khẩu.',
         );
@@ -160,6 +172,7 @@ export const apiService = {
     }
 
     const data = await res.json();
+    await assertPatientAccount(data.accessToken);
     persistAuthSession(data);
     return data;
   },
