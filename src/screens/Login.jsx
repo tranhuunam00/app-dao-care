@@ -67,9 +67,11 @@ function NativeGoogleButton({ disabled, onCredential, onError }) {
       onCredential({ credential: idToken });
     } catch (err) {
       const msg = String(err?.message || '');
-      if (!/cancel/i.test(msg)) {
-        onError(msg || 'Không thể đăng nhập bằng Google trên thiết bị này.');
+      if (/cancel/i.test(msg)) return;
+      if (/no credentials available|nocredential/i.test(msg)) {
+        return onError('Không tìm thấy tài khoản Google khả dụng trên thiết bị này.');
       }
+      onError(msg || 'Không thể đăng nhập bằng Google trên thiết bị này.');
     } finally {
       setBusy(false);
     }
