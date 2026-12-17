@@ -3,12 +3,13 @@ import { LogOut, Users } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { apiService } from '../services/api';
 import { Avatar, MemberSwitch, TopBar } from '../components/ui';
+import { isPlaceholderPhone } from '../lib/format';
 
 const fromPatient = (p) => ({
   fullName: p.fullName || '',
   dob: p.dob && p.dob !== '1900-01-01' ? String(p.dob).slice(0, 10) : '',
   gender: p.gender || 'MALE',
-  phone: p.phone && !String(p.phone).startsWith('GOOGLE-') ? p.phone : '',
+  phone: p.phone && !isPlaceholderPhone(p.phone) ? p.phone : '',
   email: p.email || '',
   cccd: p.cccd || '',
   address: p.address || '',
@@ -29,7 +30,7 @@ export default function Profile() {
     setForm(fromPatient(patient));
   }
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const incomplete = String(patient.phone || '').startsWith('GOOGLE-') || patient.dob === '1900-01-01';
+  const incomplete = isPlaceholderPhone(patient.phone) || patient.dob === '1900-01-01';
 
   const save = async (e) => {
     e.preventDefault();
@@ -71,7 +72,7 @@ export default function Profile() {
         </div>
       </div>
 
-      {incomplete && <div className="alert alert--info">Hồ sơ đăng nhập bằng Google còn thiếu ngày sinh hoặc số điện thoại. Hãy bổ sung để đặt lịch.</div>}
+      {incomplete && <div className="alert alert--info">Hồ sơ còn thiếu ngày sinh hoặc số điện thoại. Hãy bổ sung để đặt lịch.</div>}
 
       <form className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={save} noValidate>
         <label className="field">

@@ -68,3 +68,6 @@ export const givenName = (fullName) => String(fullName || '').trim().split(/\s+/
 export const initial = (fullName) => givenName(fullName).charAt(0).toUpperCase() || '?';
 
 export const vnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
+
+/** SĐT tạm sinh từ đăng nhập Google/Email (chưa xác thực SĐT thật). */
+export const isPlaceholderPhone = (phone) => /^(GOOGLE|EMAIL)-/.test(String(phone || ''));

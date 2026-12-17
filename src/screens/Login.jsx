@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, IdCard, ShieldAlert, ChevronLeft, MailCheck } from 'lucide-react';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import { apiService } from '../services/api';
 import { isNativeMobileApp } from '../mobile/capacitorInit';
 import { ThemeToggle } from '../components/ui';
@@ -39,6 +40,54 @@ function BrandHeader() {
   );
 }
 
+let nativeGoogleReady = false;
+
+function NativeGoogleButton({ disabled, onCredential, onError }) {
+  const [busy, setBusy] = useState(false);
+
+  const handleClick = async () => {
+    if (disabled || busy) return;
+    setBusy(true);
+    onError('');
+    try {
+      if (!nativeGoogleReady) {
+        await SocialLogin.initialize({
+          google: {
+            webClientId: GOOGLE_CLIENT_ID,
+            skipAuthOnlyAuthorizationAfterSignIn: true,
+          },
+        });
+        nativeGoogleReady = true;
+      }
+      const res = await SocialLogin.login({ provider: 'google', options: {} });
+      const idToken = res?.result?.idToken;
+      if (!idToken) {
+        return onError('Google không trả về mã xác thực. Vui lòng thử lại.');
+      }
+      onCredential({ credential: idToken });
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (!/cancel/i.test(msg)) {
+        onError(msg || 'Không thể đăng nhập bằng Google trên thiết bị này.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button type="button" className="btn btn--outline btn--block" onClick={handleClick} disabled={disabled || busy}>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z" />
+        <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.4 7.3 24 12 24z" />
+        <path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z" />
+        <path fill="#EA4335" d="M12 4.7c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3.1c1-2.9 3.7-5 6.8-5z" />
+      </svg>
+      {busy ? 'Đang kết nối Google...' : 'Tiếp tục với Google'}
+    </button>
+  );
+}
+
 function GoogleButton({ onCredential }) {
   const ref = useRef(null);
   const [ready, setReady] = useState(false);
@@ -75,7 +124,7 @@ function GoogleButton({ onCredential }) {
 }
 
 /** Ô email + nút "Gửi mã" có đếm ngược gửi lại. */
-function EmailCodeField({ email, onEmail, code, onCode, purpose, disabled, onError, onSent }) {
+function EmailCodeField({ email, onEmail, code, onCode, purpose, disabled, onError, onSent, label = 'Email (nhận mã xác thực) *' }) {
   const [wait, setWait] = useState(0);
   const [sending, setSending] = useState(false);
   useEffect(() => {
@@ -105,7 +154,7 @@ function EmailCodeField({ email, onEmail, code, onCode, purpose, disabled, onErr
   return (
     <>
       <label className="field">
-        <span className="field__label">Email (nhận mã xác thực) *</span>
+        <span className="field__label">{label}</span>
         <div className="code-row">
           <input className="input" type="email" inputMode="email" autoComplete="email" placeholder="ten@gmail.com" value={email} onChange={(e) => onEmail(e.target.value)} disabled={disabled} />
           <button type="button" className="btn btn--outline" onClick={send} disabled={disabled || sending || wait > 0}>
@@ -133,9 +182,9 @@ function EmailCodeField({ email, onEmail, code, onCode, purpose, disabled, onErr
 export default function Login({ onLoggedIn, onGuest }) {
   const { toast } = useApp();
   const [mode, setMode] = useState('login'); // login | register | forgot
-  const [phone, setPhone] = useState('');
+  const [identity, setIdentity] = useState('');
   const [password, setPassword] = useState('');
-  const [reg, setReg] = useState({ fullName: '', phone: '', email: '', code: '', password: '', confirm: '', dob: '', gender: 'MALE' });
+  const [reg, setReg] = useState({ fullName: '', email: '', code: '', password: '', confirm: '', dob: '', gender: 'MALE' });
   const [fp, setFp] = useState({ email: '', code: '', password: '', confirm: '' });
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -161,17 +210,23 @@ export default function Login({ onLoggedIn, onGuest }) {
 
   const handleLogin = (e) => {
     e.preventDefault();
-    const id = normalizePhone(phone);
-    if (!PHONE_PATTERN.test(id)) return setError('Số điện thoại gồm 10 chữ số, ví dụ 0912 345 678.');
+    const raw = identity.trim();
+    if (!raw) return setError('Vui lòng nhập email hoặc số điện thoại.');
+    let loginId;
+    if (raw.includes('@')) {
+      loginId = raw.toLowerCase();
+      if (!EMAIL_PATTERN.test(loginId)) return setError('Email không hợp lệ, ví dụ ten@gmail.com.');
+    } else {
+      loginId = normalizePhone(raw);
+      if (!PHONE_PATTERN.test(loginId)) return setError('Nhập email hoặc số điện thoại gồm 10 chữ số.');
+    }
     if (!password) return setError('Vui lòng nhập mật khẩu.');
-    run(async () => finish(await apiService.login(id, password)));
+    run(async () => finish(await apiService.login(loginId, password)));
   };
 
   const handleRegister = (e) => {
     e.preventDefault();
-    const id = normalizePhone(reg.phone);
     if (!reg.fullName.trim()) return setError('Vui lòng nhập họ tên chủ hộ.');
-    if (!PHONE_PATTERN.test(id)) return setError('Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.');
     if (!EMAIL_PATTERN.test(reg.email.trim())) return setError('Email không hợp lệ, ví dụ ten@gmail.com.');
     if (!CODE_PATTERN.test(reg.code)) return setError('Nhập mã 6 số đã gửi tới email của bạn.');
     if (reg.password.length < 6) return setError('Mật khẩu phải dài tối thiểu 6 ký tự.');
@@ -180,7 +235,6 @@ export default function Login({ onLoggedIn, onGuest }) {
       finish(
         await apiService.registerPatientAccount({
           fullName: reg.fullName.trim(),
-          phone: id,
           email: reg.email.trim(),
           emailCode: reg.code,
           password: reg.password,
@@ -251,19 +305,16 @@ export default function Login({ onLoggedIn, onGuest }) {
         <form className="auth-card" onSubmit={handleLogin} noValidate>
           <h2 className="auth-card__title">Đăng nhập / Đăng ký</h2>
           <label className="field">
-            <span className="field__label">Số điện thoại</span>
-            <div className="phone-input">
-              <span className="phone-input__prefix">+84</span>
-              <input
-                className="input"
-                inputMode="tel"
-                autoComplete="username"
-                placeholder="09xx xxx xxx"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                disabled={loading}
-              />
-            </div>
+            <span className="field__label">Email hoặc số điện thoại</span>
+            <input
+              className="input"
+              inputMode="email"
+              autoComplete="username"
+              placeholder="ten@gmail.com hoặc 09xx xxx xxx"
+              value={identity}
+              onChange={(e) => setIdentity(e.target.value)}
+              disabled={loading}
+            />
           </label>
           <label className="field">
             <span className="field__label">Mật khẩu</span>
@@ -298,7 +349,11 @@ export default function Login({ onLoggedIn, onGuest }) {
             <IdCard size={18} />
             Định danh bằng VNeID
           </button>
-          {!isNative && <GoogleButton onCredential={handleGoogle} />}
+          {isNative ? (
+            <NativeGoogleButton disabled={loading} onCredential={handleGoogle} onError={setError} />
+          ) : (
+            <GoogleButton onCredential={handleGoogle} />
+          )}
           <p className="hint">
             Đồng bộ VNeID là tùy chọn. Dữ liệu được bảo vệ theo Nghị định 13/2023/NĐ-CP.
           </p>
@@ -356,13 +411,6 @@ export default function Login({ onLoggedIn, onGuest }) {
             <span className="field__label">Họ và tên chủ hộ *</span>
             <input className="input" autoComplete="name" placeholder="Nguyễn Minh An" value={reg.fullName} onChange={setRegField('fullName')} disabled={loading} />
           </label>
-          <label className="field">
-            <span className="field__label">Số điện thoại (dùng để đăng nhập) *</span>
-            <div className="phone-input">
-              <span className="phone-input__prefix">+84</span>
-              <input className="input" inputMode="tel" autoComplete="tel" placeholder="09xx xxx xxx" value={reg.phone} onChange={setRegField('phone')} disabled={loading} />
-            </div>
-          </label>
           <EmailCodeField
             email={reg.email}
             onEmail={(v) => setReg((r) => ({ ...r, email: v }))}
@@ -372,6 +420,7 @@ export default function Login({ onLoggedIn, onGuest }) {
             disabled={loading}
             onError={setError}
             onSent={(m) => setInfo(m || 'Đã gửi mã tới email.')}
+            label="Email (dùng để đăng nhập & nhận mã) *"
           />
           <div className="form-grid">
             <label className="field">

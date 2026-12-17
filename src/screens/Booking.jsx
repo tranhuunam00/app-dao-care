@@ -4,7 +4,7 @@ import { useApp } from '../AppContext';
 import { apiService } from '../services/api';
 import { Avatar, MemberSwitch, Sheet, TopBar } from '../components/ui';
 import { loadBranches, usePatientData } from '../lib/usePatientData';
-import { WEEKDAY_SHORT, parseDateKey, shortDay, toDateKey, vnd } from '../lib/format';
+import { isPlaceholderPhone, parseDateKey, shortDay, toDateKey, vnd, WEEKDAY_SHORT } from '../lib/format';
 
 const MODES = [
   { key: 'clinic', title: 'Phòng khám', sub: 'D-CARE gần nhất', long: 'Tại phòng khám' },
@@ -62,7 +62,7 @@ export default function Booking({ params = {}, guest = false, onExit }) {
   const [busy, setBusy] = useState({});
   const [fullSlots, setFullSlots] = useState(() => new Set());
   const [symptoms, setSymptoms] = useState(params.note || '');
-  const [phone, setPhone] = useState(patient?.phone && !String(patient.phone).startsWith('GOOGLE-') ? patient.phone : '');
+  const [phone, setPhone] = useState(patient?.phone && !isPlaceholderPhone(patient.phone) ? patient.phone : '');
   const [guestName, setGuestName] = useState('');
   const [guestDob, setGuestDob] = useState('');
   const [pickDoctor, setPickDoctor] = useState(false);

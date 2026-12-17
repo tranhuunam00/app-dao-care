@@ -152,7 +152,7 @@ export const apiService = {
         throw new Error(
           /vô hiệu hóa|khóa/i.test(detail?.message || '')
             ? detail.message
-            : 'Sai số điện thoại hoặc mật khẩu.',
+            : 'Sai thông tin đăng nhập hoặc mật khẩu.',
         );
       }
       if (res.status === 429) throw new Error('Bạn thử quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.');
@@ -164,12 +164,20 @@ export const apiService = {
     return data;
   },
 
-  // Bệnh nhân tự đăng ký tài khoản bằng SĐT + mật khẩu (đăng nhập luôn sau khi đăng ký)
+  // Bệnh nhân tự đăng ký tài khoản bằng email + mã xác thực 6 số (tạm ẩn SĐT khi chưa có OTP SMS)
   registerPatientAccount: async ({ fullName, phone, email, emailCode, password, dob, gender }) => {
     const res = await fetch(`${BASE_URL}/auth/patient-register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, phone, email, emailCode, password, dob: dob || undefined, gender: gender || undefined }),
+      body: JSON.stringify({
+        fullName,
+        phone: phone || undefined,
+        email,
+        emailCode,
+        password,
+        dob: dob || undefined,
+        gender: gender || undefined,
+      }),
     });
     if (!res.ok) {
       const detail = await res.json().catch(() => null);
