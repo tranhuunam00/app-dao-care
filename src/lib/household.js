@@ -49,7 +49,10 @@ function labelFromApi(relation, gender) {
 }
 
 let household = null;
+let householdExisted = false;
 export const currentHousehold = () => household;
+/** Hộ đã có trên máy chủ từ trước lần đồng bộ này (không phải vừa tạo) → đã qua onboarding. */
+export const householdWasConfirmed = () => householdExisted;
 
 /**
  * Đồng bộ hộ gia đình với máy chủ: tạo hộ nếu chưa có (chủ hộ = hồ sơ chủ tài khoản),
@@ -59,6 +62,7 @@ export async function syncHousehold(patients) {
   if (!patients?.length) return null;
   const local = readRelations();
   let hh = await apiService.getMyHousehold().catch(() => null);
+  householdExisted = !!hh;
   if (!hh) hh = await apiService.createHousehold(findOwner(patients, local).id).catch(() => null);
   if (!hh) return null;
   const inHousehold = new Set(hh.members.map((m) => m.patientId).filter(Boolean));

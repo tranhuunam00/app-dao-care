@@ -165,11 +165,11 @@ export const apiService = {
   },
 
   // Bệnh nhân tự đăng ký tài khoản bằng SĐT + mật khẩu (đăng nhập luôn sau khi đăng ký)
-  registerPatientAccount: async ({ fullName, phone, password, dob, gender }) => {
+  registerPatientAccount: async ({ fullName, phone, email, emailCode, password, dob, gender }) => {
     const res = await fetch(`${BASE_URL}/auth/patient-register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, phone, password, dob: dob || undefined, gender: gender || undefined }),
+      body: JSON.stringify({ fullName, phone, email, emailCode, password, dob: dob || undefined, gender: gender || undefined }),
     });
     if (!res.ok) {
       const detail = await res.json().catch(() => null);
@@ -180,6 +180,37 @@ export const apiService = {
     const data = await res.json();
     persistAuthSession(data);
     return data;
+  },
+
+  // Gửi mã 6 số qua email: purpose 'REGISTER' (đăng ký) hoặc 'RESET_PASSWORD' (quên mật khẩu)
+  requestEmailCode: async (email, purpose) => {
+    const res = await fetch(`${BASE_URL}/auth/email-codes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, purpose }),
+    });
+    const detail = await res.json().catch(() => null);
+    if (!res.ok) {
+      const raw = detail?.message;
+      throw new Error((Array.isArray(raw) ? raw.join(', ') : raw) || 'Không gửi được mã. Vui lòng thử lại sau.');
+    }
+    return detail;
+  },
+
+  // Đặt lại mật khẩu bằng mã 6 số nhận qua email
+  resetPasswordWithCode: async ({ email, code, newPassword }) => {
+    const res = await fetch(`${BASE_URL}/auth/forgot-password/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code, newPassword }),
+    });
+    const detail = await res.json().catch(() => null);
+    if (!res.ok) {
+      const raw = detail?.message;
+      if (res.status === 429) throw new Error('Bạn thử quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.');
+      throw new Error((Array.isArray(raw) ? raw.join(', ') : raw) || 'Không đặt lại được mật khẩu.');
+    }
+    return detail;
   },
 
   loginWithGoogle: async (idToken, profile = {}) => {

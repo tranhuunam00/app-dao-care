@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, IdCard, ShieldAlert, ChevronLeft } from 'lucide-react';
+import { ArrowRight, IdCard, ShieldAlert, ChevronLeft, MailCheck } from 'lucide-react';
 import { apiService } from '../services/api';
 import { isNativeMobileApp } from '../mobile/capacitorInit';
 import { ThemeToggle } from '../components/ui';
 import { useApp } from '../AppContext';
 
 const PHONE_PATTERN = /^0\d{9}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE_PATTERN = /^\d{6}$/;
+const RESEND_SECONDS = 60;
 const GOOGLE_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID || '506643667310-r9u7425ui324en7kh17sskspj5e55kte.apps.googleusercontent.com';
-const HOTLINE = '1900 89 89 89';
 
 /** +84 912 345 678 hoặc 0912345678 → 0912345678 */
 const normalizePhone = (raw) => {
@@ -72,12 +74,70 @@ function GoogleButton({ onCredential }) {
   );
 }
 
+/** Ô email + nút "Gửi mã" có đếm ngược gửi lại. */
+function EmailCodeField({ email, onEmail, code, onCode, purpose, disabled, onError, onSent }) {
+  const [wait, setWait] = useState(0);
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  const send = async () => {
+    const value = email.trim();
+    if (!EMAIL_PATTERN.test(value)) return onError('Email không hợp lệ, ví dụ ten@gmail.com.');
+    setSending(true);
+    onError('');
+    try {
+      const res = await apiService.requestEmailCode(value, purpose);
+      setWait(RESEND_SECONDS);
+      onSent?.(res?.message);
+    } catch (err) {
+      const m = /(\d+) giây/.exec(err.message || '');
+      if (m) setWait(Number(m[1]));
+      onError(err.message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <>
+      <label className="field">
+        <span className="field__label">Email (nhận mã xác thực) *</span>
+        <div className="code-row">
+          <input className="input" type="email" inputMode="email" autoComplete="email" placeholder="ten@gmail.com" value={email} onChange={(e) => onEmail(e.target.value)} disabled={disabled} />
+          <button type="button" className="btn btn--outline" onClick={send} disabled={disabled || sending || wait > 0}>
+            {sending ? 'Đang gửi...' : wait > 0 ? `Gửi lại ${wait}s` : 'Gửi mã'}
+          </button>
+        </div>
+      </label>
+      <label className="field">
+        <span className="field__label">Mã xác thực 6 số *</span>
+        <input
+          className="input input--code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          placeholder="••••••"
+          value={code}
+          onChange={(e) => onCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          disabled={disabled}
+        />
+      </label>
+    </>
+  );
+}
+
 export default function Login({ onLoggedIn, onGuest }) {
   const { toast } = useApp();
-  const [mode, setMode] = useState('login'); // login | register
+  const [mode, setMode] = useState('login'); // login | register | forgot
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [reg, setReg] = useState({ fullName: '', phone: '', password: '', confirm: '', dob: '', gender: 'MALE' });
+  const [reg, setReg] = useState({ fullName: '', phone: '', email: '', code: '', password: '', confirm: '', dob: '', gender: 'MALE' });
+  const [fp, setFp] = useState({ email: '', code: '', password: '', confirm: '' });
+  const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const isNative = isNativeMobileApp();
@@ -112,11 +172,37 @@ export default function Login({ onLoggedIn, onGuest }) {
     const id = normalizePhone(reg.phone);
     if (!reg.fullName.trim()) return setError('Vui lòng nhập họ tên chủ hộ.');
     if (!PHONE_PATTERN.test(id)) return setError('Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.');
+    if (!EMAIL_PATTERN.test(reg.email.trim())) return setError('Email không hợp lệ, ví dụ ten@gmail.com.');
+    if (!CODE_PATTERN.test(reg.code)) return setError('Nhập mã 6 số đã gửi tới email của bạn.');
     if (reg.password.length < 6) return setError('Mật khẩu phải dài tối thiểu 6 ký tự.');
     if (reg.password !== reg.confirm) return setError('Mật khẩu nhập lại không khớp.');
     run(async () =>
-      finish(await apiService.registerPatientAccount({ fullName: reg.fullName.trim(), phone: id, password: reg.password, dob: reg.dob, gender: reg.gender })),
+      finish(
+        await apiService.registerPatientAccount({
+          fullName: reg.fullName.trim(),
+          phone: id,
+          email: reg.email.trim(),
+          emailCode: reg.code,
+          password: reg.password,
+          dob: reg.dob,
+          gender: reg.gender,
+        }),
+      ),
     );
+  };
+
+  const handleForgot = (e) => {
+    e.preventDefault();
+    if (!EMAIL_PATTERN.test(fp.email.trim())) return setError('Email không hợp lệ, ví dụ ten@gmail.com.');
+    if (!CODE_PATTERN.test(fp.code)) return setError('Nhập mã 6 số đã gửi tới email của bạn.');
+    if (fp.password.length < 6) return setError('Mật khẩu mới phải dài tối thiểu 6 ký tự.');
+    if (fp.password !== fp.confirm) return setError('Mật khẩu nhập lại không khớp.');
+    run(async () => {
+      const res = await apiService.resetPasswordWithCode({ email: fp.email.trim(), code: fp.code, newPassword: fp.password });
+      setFp({ email: '', code: '', password: '', confirm: '' });
+      setMode('login');
+      setInfo(res?.message || 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập.');
+    });
   };
 
   const handleGoogle = (response) => {
@@ -126,9 +212,17 @@ export default function Login({ onLoggedIn, onGuest }) {
 
   const switchMode = (next) => {
     setError('');
+    setInfo('');
     setMode(next);
   };
   const setRegField = (field) => (e) => setReg((r) => ({ ...r, [field]: e.target.value }));
+  const setFpField = (field) => (e) => setFp((r) => ({ ...r, [field]: e.target.value }));
+  const infoBox = info && (
+    <div className="alert alert--success" role="status">
+      <MailCheck size={18} />
+      <span>{info}</span>
+    </div>
+  );
 
   return (
     <div className="screen screen--no-nav">
@@ -183,6 +277,10 @@ export default function Login({ onLoggedIn, onGuest }) {
               disabled={loading}
             />
           </label>
+          <button type="button" className="link-btn link-btn--right" onClick={() => switchMode('forgot')}>
+            Quên mật khẩu?
+          </button>
+          {infoBox}
           {error && (
             <div className="alert alert--error" role="alert">
               <ShieldAlert size={18} />
@@ -202,8 +300,48 @@ export default function Login({ onLoggedIn, onGuest }) {
           </button>
           {!isNative && <GoogleButton onCredential={handleGoogle} />}
           <p className="hint">
-            Đồng bộ VNeID là tùy chọn. Dữ liệu được bảo vệ theo Nghị định 13/2023/NĐ-CP. Quên mật khẩu: gọi {HOTLINE}.
+            Đồng bộ VNeID là tùy chọn. Dữ liệu được bảo vệ theo Nghị định 13/2023/NĐ-CP.
           </p>
+        </form>
+      ) : mode === 'forgot' ? (
+        <form className="auth-card" onSubmit={handleForgot} noValidate>
+          <div className="progress-head">
+            <button type="button" className="icon-btn" onClick={() => switchMode('login')} aria-label="Quay lại đăng nhập">
+              <ChevronLeft size={21} />
+            </button>
+            <h2 className="auth-card__title">Quên mật khẩu</h2>
+          </div>
+          <p className="hint">Nhập email đã đăng ký. D-CARE gửi mã 6 số để bạn đặt mật khẩu mới.</p>
+          <EmailCodeField
+            email={fp.email}
+            onEmail={(v) => setFp((r) => ({ ...r, email: v }))}
+            code={fp.code}
+            onCode={(v) => setFp((r) => ({ ...r, code: v }))}
+            purpose="RESET_PASSWORD"
+            disabled={loading}
+            onError={setError}
+            onSent={(m) => setInfo(m || 'Đã gửi mã tới email.')}
+          />
+          <div className="form-grid">
+            <label className="field">
+              <span className="field__label">Mật khẩu mới *</span>
+              <input className="input" type="password" autoComplete="new-password" placeholder="Tối thiểu 6 ký tự" value={fp.password} onChange={setFpField('password')} disabled={loading} />
+            </label>
+            <label className="field">
+              <span className="field__label">Nhập lại *</span>
+              <input className="input" type="password" autoComplete="new-password" value={fp.confirm} onChange={setFpField('confirm')} disabled={loading} />
+            </label>
+          </div>
+          {infoBox}
+          {error && (
+            <div className="alert alert--error" role="alert">
+              <ShieldAlert size={18} />
+              <span>{error}</span>
+            </div>
+          )}
+          <button type="submit" className="btn btn--primary btn--block" disabled={loading}>
+            {loading ? 'Đang cập nhật...' : 'Đặt lại mật khẩu'}
+          </button>
         </form>
       ) : (
         <form className="auth-card" onSubmit={handleRegister} noValidate>
@@ -225,6 +363,16 @@ export default function Login({ onLoggedIn, onGuest }) {
               <input className="input" inputMode="tel" autoComplete="tel" placeholder="09xx xxx xxx" value={reg.phone} onChange={setRegField('phone')} disabled={loading} />
             </div>
           </label>
+          <EmailCodeField
+            email={reg.email}
+            onEmail={(v) => setReg((r) => ({ ...r, email: v }))}
+            code={reg.code}
+            onCode={(v) => setReg((r) => ({ ...r, code: v }))}
+            purpose="REGISTER"
+            disabled={loading}
+            onError={setError}
+            onSent={(m) => setInfo(m || 'Đã gửi mã tới email.')}
+          />
           <div className="form-grid">
             <label className="field">
               <span className="field__label">Mật khẩu *</span>
@@ -249,6 +397,7 @@ export default function Login({ onLoggedIn, onGuest }) {
               </select>
             </label>
           </div>
+          {infoBox}
           {error && (
             <div className="alert alert--error" role="alert">
               <ShieldAlert size={18} />

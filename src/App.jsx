@@ -14,7 +14,7 @@ import VideoVisit from './screens/VideoVisit';
 import Library from './screens/Library';
 import Screening from './screens/Screening';
 import { apiService } from './services/api';
-import { findOwner, readRelations, syncHousehold } from './lib/household';
+import { findOwner, householdWasConfirmed, readRelations, syncHousehold } from './lib/household';
 import { readLocal, writeLocal } from './lib/localStore';
 import { initCapacitorMobile, registerAndroidBackHandler } from './mobile/capacitorInit';
 
@@ -42,6 +42,7 @@ function initialTheme() {
 
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
+  const [householdDone, setHouseholdDone] = useState(() => readLocal(HOUSEHOLD_DONE_KEY, false));
   const [guest, setGuest] = useState(false);
   const [patients, setPatients] = useState(() => apiService.getStoredPatientProfiles());
   const [patientsLoaded, setPatientsLoaded] = useState(false);
@@ -89,7 +90,15 @@ export default function App() {
     setPatientsLoaded(true);
     // Quan hệ trong hộ lấy từ máy chủ (không chặn việc mở app)
     syncHousehold(list)
-      .then((map) => map && setRelations(map))
+      .then((map) => {
+        if (!map) return;
+        // Đăng nhập lại / máy mới: hộ đã có trên máy chủ thì không bắt làm lại onboarding
+        if (householdWasConfirmed()) {
+          writeLocal(HOUSEHOLD_DONE_KEY, true);
+          setHouseholdDone(true);
+        }
+        setRelations(map);
+      })
       .catch(() => {});
     setPatient((current) => {
       const next = list.find((p) => p.id === current?.id) || findOwner(list) || null;
@@ -133,7 +142,6 @@ export default function App() {
   }, [back]);
 
   const owner = useMemo(() => findOwner(patients, relations), [patients, relations]);
-  const householdDone = readLocal(HOUSEHOLD_DONE_KEY, false);
 
   const ctx = {
     patients,
@@ -155,6 +163,7 @@ export default function App() {
     isGuest: guest,
     finishHousehold: () => {
       writeLocal(HOUSEHOLD_DONE_KEY, true);
+      setHouseholdDone(true);
       setStack([]);
       setTabState('home');
     },

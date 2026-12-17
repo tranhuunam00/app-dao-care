@@ -164,7 +164,7 @@ export default function Home() {
           <a className="care-btn" href={hotline ? `sms:${hotline}` : undefined} onClick={(e) => !hotline && (e.preventDefault(), toast('Chưa có số liên hệ của chi nhánh.'))}>
             <MessageSquare size={17} /> Chat
           </a>
-          <a className="care-btn" href={callHref(hotline || '1900898989')}>
+          <a className="care-btn" href={hotline ? callHref(hotline) : undefined} onClick={(e) => !hotline && (e.preventDefault(), toast('Chưa có số liên hệ của chi nhánh.'))}>
             <Phone size={17} /> Gọi
           </a>
         </div>
