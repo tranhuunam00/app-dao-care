@@ -71,7 +71,9 @@ function NativeGoogleButton({ disabled, onCredential, onError }) {
       if (/no credentials available|nocredential/i.test(msg)) {
         return onError('Không tìm thấy tài khoản Google khả dụng trên thiết bị này.');
       }
-      onError(msg || 'Không thể đăng nhập bằng Google trên thiết bị này.');
+      // Lỗi cấu hình (mã 10/16: SHA-1 chữ ký app chưa đăng ký ở Google Cloud...): không hiện chi tiết kỹ thuật cho bệnh nhân
+      console.warn('Google Sign-In lỗi:', msg);
+      onError('Chưa đăng nhập được bằng Google. Vui lòng đăng nhập bằng email/số điện thoại hoặc thử lại sau.');
     } finally {
       setBusy(false);
     }
