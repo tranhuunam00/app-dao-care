@@ -46,6 +46,8 @@ export default function App() {
   const [guest, setGuest] = useState(false);
   const [patients, setPatients] = useState(() => apiService.getStoredPatientProfiles());
   const [patientsLoaded, setPatientsLoaded] = useState(false);
+  // Lỗi tải danh sách hồ sơ (vd 403): hiện thông báo + Thử lại thay vì coi là chưa có hồ sơ
+  const [patientsError, setPatientsError] = useState('');
   const [patient, setPatient] = useState(readSelected);
   const [relations, setRelations] = useState(readRelations);
   const [tab, setTabState] = useState('home');
@@ -85,6 +87,7 @@ export default function App() {
 
   const refreshPatients = useCallback(async () => {
     const list = (await apiService.getPatientsList()) || [];
+    setPatientsError('');
     setPatients(list);
     localStorage.setItem('patient_profiles', JSON.stringify(list));
     setPatientsLoaded(true);
@@ -111,7 +114,10 @@ export default function App() {
   useEffect(() => {
     apiService.registerOnUnauthorized(logout);
     if (!token) return;
-    refreshPatients().catch(() => setPatientsLoaded(true));
+    refreshPatients().catch((err) => {
+      setPatientsError(err?.message || 'Không tải được hồ sơ gia đình.');
+      setPatientsLoaded(true);
+    });
   }, [token, logout, refreshPatients]);
 
   const go = useCallback((name, params = {}) => {
@@ -151,6 +157,7 @@ export default function App() {
     setRelations,
     selectPatient,
     refreshPatients,
+    patientsError,
     go,
     back,
     setTab,
@@ -173,7 +180,16 @@ export default function App() {
   if (guest) {
     content = <Booking guest onExit={() => setGuest(false)} />;
   } else if (!token) {
-    content = <Login onLoggedIn={(data) => setToken(data.accessToken)} onGuest={() => setGuest(true)} />;
+    content = (
+      <Login
+        onLoggedIn={(data) => {
+          // Dùng ngay danh sách hồ sơ máy chủ trả về khi đăng nhập (đã lưu ở persistAuthSession)
+          setPatients(apiService.getStoredPatientProfiles());
+          setToken(data.accessToken);
+        }}
+        onGuest={() => setGuest(true)}
+      />
+    );
   } else if (!patientsLoaded && !patients.length) {
     content = <div className="empty" style={{ paddingTop: 120 }}>Đang tải hồ sơ gia đình...</div>;
   } else if (!patients.length || !patient || (!householdDone && !stack.length)) {

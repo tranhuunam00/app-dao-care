@@ -10,7 +10,13 @@ const EMPTY = { fullName: '', dob: '', gender: 'FEMALE', relation: 'Mẹ' };
 
 /** Bước 1/4 · Thành viên — tạo hộ gia đình (mỗi người một mã định danh toàn hệ thống). */
 export default function Household({ onboarding = false }) {
-  const { patients, relations, setRelations, refreshPatients, selectPatient, finishHousehold, back, logout, toast } = useApp();
+  const { patients, patientsError, relations, setRelations, refreshPatients, selectPatient, finishHousehold, back, logout, toast } = useApp();
+  const [retrying, setRetrying] = useState(false);
+  const retryLoad = async () => {
+    setRetrying(true);
+    await refreshPatients().catch((err) => toast?.(err?.message || 'Không tải được hồ sơ gia đình.'));
+    setRetrying(false);
+  };
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -90,7 +96,16 @@ export default function Household({ onboarding = false }) {
         );
       })}
 
-      {mustAddFirst && <div className="alert alert--info">Tài khoản chưa có hồ sơ. Hãy tạo hồ sơ chủ hộ trước.</div>}
+      {patientsError && (
+        <div className="alert alert--error" role="alert">
+          {patientsError}{' '}
+          <button type="button" className="link-btn" onClick={retryLoad} disabled={retrying}>
+            {retrying ? 'Đang tải...' : 'Thử lại'}
+          </button>
+        </div>
+      )}
+
+      {mustAddFirst && !patientsError && <div className="alert alert--info">Tài khoản chưa có hồ sơ. Hãy tạo hồ sơ chủ hộ trước.</div>}
 
       <button type="button" className="dashed-btn" onClick={() => setAdding(true)}>
         + Thêm thành viên
