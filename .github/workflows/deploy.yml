@@ -2,7 +2,7 @@ name: CI/CD Build Android APK & AAB (CH Play)
 
 on:
   push:
-    branches: [main, "ci/fix-android-sdk"]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
