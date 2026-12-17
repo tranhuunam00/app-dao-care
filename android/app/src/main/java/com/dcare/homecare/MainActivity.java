@@ -1,4 +1,4 @@
-package vn.daocare.patient;
+package com.dcare.homecare;
 
 import com.getcapacitor.BridgeActivity;
 
