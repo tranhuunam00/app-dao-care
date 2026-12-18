@@ -635,3 +635,15 @@ img { display: block; max-width: 100%; }
 .chat-target__text small { font-size: 11.5px; color: var(--muted, #64748b); }
 .chat-target__badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5483b; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .person--btn { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 12px; }
+
+/* Chat + gửi tệp ngay trên màn hình gọi video */
+.call-chat { display: flex; flex-direction: column; gap: 8px; }
+.call-chat__head { display: flex; align-items: center; justify-content: space-between; }
+.call-chat .chat-thread { max-height: 34vh; min-height: 120px; }
+.call-chat__form { display: flex; gap: 8px; align-items: center; }
+.call-chat__form .input { flex: 1; min-width: 0; }
+.call-chat__attach { flex: 0 0 auto; width: 46px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.chat-att { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: inherit; text-decoration: underline; word-break: break-all; }
+.chat-att--img img { display: block; max-width: 200px; max-height: 160px; border-radius: 10px; }
+.round-btn--badge { position: relative; }
+.round-btn__badge { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #e5483b; color: #fff; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }

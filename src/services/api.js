@@ -476,6 +476,18 @@ export const apiService = {
     apiFetch(`/realtime/telehealth/patient/${patientId}`),
   endTelehealthSession: async (id, body = {}) =>
     apiFetch(`/realtime/telehealth/sessions/${id}/end`, { method: 'PATCH', body: JSON.stringify(body) }),
+  getCallTranscript: async (sessionId) => apiFetch(`/realtime/telehealth/sessions/${sessionId}/transcript`),
+  /** Tải tệp lên máy chủ (ảnh, PDF...) → URL dùng làm đính kèm tin nhắn. Tối đa 5MB. */
+  uploadFile: async (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    const token = getAuthToken();
+    const res = await fetch(`${BASE_URL}/upload`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form });
+    if (res.status === 413) throw new Error('Tệp lớn hơn 5MB.');
+    if (!res.ok) throw new Error('Không tải được tệp lên. Vui lòng thử lại.');
+    const { url } = await res.json();
+    return url;
+  },
   getPatientActivity: async (patientId) => apiFetch(`/realtime/patients/${patientId}/activity`),
   getIceServers: async () => apiFetch('/realtime/ice-servers'),
   rateConsultation: async (body) =>

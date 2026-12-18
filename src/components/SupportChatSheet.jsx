@@ -5,6 +5,7 @@ import { Avatar, Sheet } from './ui';
 import { apiService } from '../services/api';
 import { connectRealtimeSocket } from '../lib/realtime';
 import { hhmm } from '../lib/format';
+import { ChatMessageContent } from './CallChat';
 
 /** Người nhận tin: bác sĩ gia đình, điều dưỡng, hoặc điều phối chung (mọi nhân viên trực) */
 function buildTargets(careTeam) {
@@ -233,7 +234,7 @@ export default function SupportChatSheet({
             return (
               <div key={m.id} className={`chat-bubble${mine ? ' is-mine' : ''}`}>
                 {!mine && <small className="chat-bubble__sender">{m.senderName}</small>}
-                <div>{m.content}</div>
+                <ChatMessageContent m={m} />
                 <small className="chat-bubble__time">{m.createdAt ? hhmm(new Date(m.createdAt)) : ''}</small>
               </div>
             );

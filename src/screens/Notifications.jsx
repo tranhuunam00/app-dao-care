@@ -3,6 +3,7 @@ import { CalendarDays, FileText, MessageSquare, PhoneMissed, RefreshCw, Video } 
 import { useApp } from '../AppContext';
 import { MemberSwitch, TopBar } from '../components/ui';
 import SupportChatSheet from '../components/SupportChatSheet';
+import { CallTranscriptSheet } from '../components/CallChat';
 import { apiService } from '../services/api';
 import { connectRealtimeSocket } from '../lib/realtime';
 import { markNoticesRead } from '../lib/notices';
@@ -38,6 +39,7 @@ export default function Notifications() {
   const [filter, setFilter] = useState('ALL');
   const [chatOpen, setChatOpen] = useState(false);
   const [chatConvId, setChatConvId] = useState(null);
+  const [transcriptId, setTranscriptId] = useState(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -75,6 +77,7 @@ export default function Notifications() {
     if (item.kind === 'RESULT') return go('records');
     if (item.kind === 'APPOINTMENT') return go('booking');
     if (item.kind === 'CALL' && item.status === 'MISSED') return go('video');
+    if (item.kind === 'CALL' && item.ref?.sessionId) return setTranscriptId(item.ref.sessionId);
     return null;
   };
 
@@ -135,6 +138,8 @@ export default function Notifications() {
           ))}
         </div>
       )}
+
+      {transcriptId && <CallTranscriptSheet sessionId={transcriptId} onClose={() => setTranscriptId(null)} />}
 
       {chatOpen && (
         <SupportChatSheet

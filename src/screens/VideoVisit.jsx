@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, MessageSquare, Mic, MicOff, Monitor, PhoneOff, Star, Video, VideoOff, Volume2 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Avatar, Sheet } from '../components/ui';
-import SupportChatSheet from '../components/SupportChatSheet';
+import { CallChatPanel } from '../components/CallChat';
 import { usePatientData } from '../lib/usePatientData';
 import { bpStatus, pulseStatus, spo2Status } from '../lib/health';
 import { dayMonth, formatCallTimer, hhmm, parseDateKey, shortDay } from '../lib/format';
@@ -47,6 +47,8 @@ export default function VideoVisit() {
   // Bác sĩ có gửi tiếng / hình không (máy bác sĩ thiếu micro → báo rõ thay vì im lặng)
   const [remoteMedia, setRemoteMedia] = useState({ audio: true, video: true });
   const [liveDoctorName, setLiveDoctorName] = useState('');
+  const [liveDoctorStaffId, setLiveDoctorStaffId] = useState(null);
+  const [chatUnread, setChatUnread] = useState(0);
   const remoteAudioRef = useRef(null);
 
   const localVideoRef = useRef(null);
@@ -265,6 +267,7 @@ export default function VideoVisit() {
           socket.emit('rtc:join', { roomCode: sess.roomCode }, async (ack) => {
             const staffPeer = ack?.peers?.find((p) => p.roleName && p.roleName !== 'PATIENT');
             if (staffPeer?.displayName && active) setLiveDoctorName(staffPeer.displayName);
+            if (staffPeer?.staffId && active) setLiveDoctorStaffId(staffPeer.staffId);
             if (ack?.peersInRoom > 0) {
               try {
                 // Vào lại phòng (mất mạng / đổi hồ sơ): bỏ kết nối cũ, dựng mới cho sạch
@@ -285,6 +288,7 @@ export default function VideoVisit() {
 
         onPeerJoined = (peer) => {
           if (peer?.roleName && peer.roleName !== 'PATIENT' && peer.displayName && active) setLiveDoctorName(peer.displayName);
+          if (peer?.roleName && peer.roleName !== 'PATIENT' && peer.staffId && active) setLiveDoctorStaffId(peer.staffId);
           // Chỉ bên mới tham gia phòng (peersInRoom > 0) phát offer trước để tránh WebRTC glare
           ensurePeer(sess.roomCode, socket);
         };
@@ -474,6 +478,25 @@ export default function VideoVisit() {
     return () => clearInterval(t);
   }, [peerConnected]);
 
+  // Bác sĩ nhắn / gửi tệp khi khung chat đang đóng → báo số tin mới trên nút Nhắn tin
+  useEffect(() => {
+    if (chatOpen) {
+      setChatUnread(0);
+      return undefined;
+    }
+    const sock = connectRealtimeSocket();
+    if (!sock) return undefined;
+    const onMsg = (payload) => {
+      const msg = payload?.message || payload;
+      const conv = payload?.conversation;
+      if (!msg || msg.senderRole === 'PATIENT' || (conv && conv.patientId !== patient?.id)) return;
+      setChatUnread((n) => n + 1);
+      toast(`${msg.senderName || 'Bác sĩ'}: ${msg.attachments?.length ? 'đã gửi một tệp' : String(msg.content || '').slice(0, 60)}`);
+    };
+    sock.on('chat:message', onMsg);
+    return () => sock.off('chat:message', onMsg);
+  }, [chatOpen, patient?.id, toast]);
+
   const endAndLeave = async () => {
     if (ratingOpen) return back();
     endingRef.current = true;
@@ -578,7 +601,15 @@ export default function VideoVisit() {
 
       <div className="video__sheet">
         <div className="sheet__grip" />
-        {sharing && (
+        {chatOpen && (
+          <CallChatPanel
+            patient={patient}
+            doctorStaffId={liveDoctorStaffId || careTeam.doctor?.id || null}
+            doctorName={doctorName}
+            onClose={() => setChatOpen(false)}
+          />
+        )}
+        {!chatOpen && sharing && (
           <section className="card" style={{ padding: 14 }}>
             <div className="card__head" style={{ marginBottom: 4 }}>
               <span className="eyebrow" style={{ color: 'var(--teal)' }}>
@@ -602,6 +633,7 @@ export default function VideoVisit() {
           </section>
         )}
 
+        {!chatOpen && (
         <div className="video__meta-duo">
           <div className="card" style={{ padding: 12 }}>
             <small className="hint" style={{ display: 'block' }}>HA gửi trước buổi khám</small>
@@ -619,6 +651,7 @@ export default function VideoVisit() {
             <b style={{ fontSize: 18 }}>{symptomImages.length ? `${symptomImages.length} ảnh` : '0 ảnh'}</b>
           </button>
         </div>
+        )}
 
         <p className="hint" style={{ textAlign: 'center', margin: 0 }}>
           {mediaError ? (
@@ -663,8 +696,14 @@ export default function VideoVisit() {
           <button type="button" className={`round-btn${sharing ? ' is-on' : ''}`} onClick={() => setSharing((s) => !s)} aria-label="Chia sẻ màn hình">
             <Monitor size={21} />
           </button>
-          <button type="button" className="round-btn" onClick={() => setChatOpen(true)} aria-label="Nhắn tin">
+          <button
+            type="button"
+            className={`round-btn round-btn--badge${chatOpen ? ' is-on' : ''}`}
+            onClick={() => setChatOpen((o) => !o)}
+            aria-label={chatOpen ? 'Đóng khung nhắn tin' : 'Nhắn tin, gửi tệp'}
+          >
             <MessageSquare size={21} />
+            {chatUnread > 0 && !chatOpen && <span className="round-btn__badge">{chatUnread}</span>}
           </button>
           <button type="button" className="round-btn round-btn--end" onClick={endAndLeave} aria-label="Rời phòng">
             <PhoneOff size={21} />
@@ -672,15 +711,6 @@ export default function VideoVisit() {
         </div>
       </div>
 
-      {chatOpen && (
-        <SupportChatSheet
-          patient={patient}
-          hotline={careTeam.branch?.hotline}
-          careTeam={careTeam}
-          title="Nhắn tin trong buổi khám"
-          onClose={() => setChatOpen(false)}
-        />
-      )}
 
       {previewImgs && (
         <Sheet title={`Ảnh triệu chứng (${symptomImages.length})`} onClose={() => setPreviewImgs(false)}>
