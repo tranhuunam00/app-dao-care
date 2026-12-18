@@ -359,7 +359,7 @@ export default function Login({ onLoggedIn, onGuest }) {
             <GoogleButton onCredential={handleGoogle} />
           )}
           <p className="hint">
-            Đồng bộ VNeID là tùy chọn. Dữ liệu được bảo vệ theo Nghị định 13/2023/NĐ-CP.
+            Đồng bộ VNeID là tùy chọn. Dữ liệu được bảo vệ theo Luật Bảo vệ dữ liệu cá nhân 2025.
           </p>
         </form>
       ) : mode === 'forgot' ? (

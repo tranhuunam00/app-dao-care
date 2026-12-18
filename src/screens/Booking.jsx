@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, MapPin } from 'lucide-react';
+import { Camera, Check, MapPin, X } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { apiService } from '../services/api';
 import { Avatar, MemberSwitch, Sheet, TopBar } from '../components/ui';
@@ -24,6 +24,16 @@ const toMinutes = (t) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 const toHHMM = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+
+const haversineKm = (a, b) => {
+  if (!a || b?.latitude == null || b?.longitude == null) return null;
+  const R = 6371;
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(Number(b.latitude) - a.lat);
+  const dLng = rad(Number(b.longitude) - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(Number(b.latitude))) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
 
 /** Khung 30 phút theo giờ mở cửa của chi nhánh (ca khám kết thúc trước giờ đóng cửa). */
 function buildSlots(open, close) {
@@ -62,6 +72,10 @@ export default function Booking({ params = {}, guest = false, onExit }) {
   const [busy, setBusy] = useState({});
   const [fullSlots, setFullSlots] = useState(() => new Set());
   const [symptoms, setSymptoms] = useState(params.note || '');
+  const [symptomImages, setSymptomImages] = useState([]);
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [loc, setLoc] = useState(null);
+  const imgRef = useRef(null);
   const [phone, setPhone] = useState(patient?.phone && !isPlaceholderPhone(patient.phone) ? patient.phone : '');
   const [guestName, setGuestName] = useState('');
   const [guestDob, setGuestDob] = useState('');
@@ -80,6 +94,11 @@ export default function Booking({ params = {}, guest = false, onExit }) {
       .catch(() => setError('Không tải được danh sách chi nhánh.'));
     apiService.getSpecialties().then((l) => setSpecialties(l || [])).catch(() => {});
     apiService.getServices().then((l) => setServices(l || [])).catch(() => {});
+    navigator.geolocation?.getCurrentPosition?.(
+      (pos) => setLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {},
+      { maximumAge: 600000, timeout: 4000 },
+    );
   }, []);
 
   // Ưu tiên chi nhánh của nhóm chăm sóc
@@ -107,6 +126,7 @@ export default function Booking({ params = {}, guest = false, onExit }) {
 
   const branch = branches.find((b) => b.id === branchId);
   const doctor = doctors.find((d) => d.id === doctorId);
+  const branchKm = haversineKm(loc, branch);
   const slots = useMemo(() => buildSlots(branch?.openTime, branch?.closeTime), [branch?.openTime, branch?.closeTime]);
 
   useEffect(() => {
@@ -199,6 +219,7 @@ export default function Booking({ params = {}, guest = false, onExit }) {
       startTime: time,
       endTime: end,
       notes,
+      symptomImages: symptomImages.length ? symptomImages : undefined,
       phone: phone.replace(/\D/g, ''),
       patientFullName: guest ? guestName.trim() : undefined,
       patientDob,
@@ -217,6 +238,29 @@ export default function Booking({ params = {}, guest = false, onExit }) {
   };
 
   const sub = guest ? <span>Không cần tài khoản</span> : <MemberSwitch prefix="Cho:" relationOnly />;
+
+  const pickSymptomImages = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    if (symptomImages.length + files.length > 6) return toast('Tối đa 6 ảnh triệu chứng.');
+    setUploadingImg(true);
+    try {
+      const urls = [];
+      for (const f of files) {
+        const res = await apiService.uploadSymptomImage(f);
+        if (res?.url) urls.push(res.url);
+      }
+      if (urls.length) {
+        setSymptomImages((prev) => [...prev, ...urls]);
+        toast(`Đã tải ${urls.length} ảnh triệu chứng.`);
+      }
+    } catch (err) {
+      toast(err.message || 'Không tải được ảnh lên.');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
 
   if (created) {
     return (
@@ -295,11 +339,13 @@ export default function Booking({ params = {}, guest = false, onExit }) {
       {step === 1 && (
         <>
           <div className="doctor-card">
-            <Avatar src="/illustrations/doctor-female.png" size={50} />
+            <Avatar src={doctor?.avatarUrl || '/illustrations/doctor-female.png'} name={doctor?.fullName || '?'} size={50} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="doctor-card__eyebrow">{doctor && doctor.id === careTeam.doctor?.id ? 'Bác sĩ gia đình · Ưu tiên' : 'Bác sĩ khám'}</div>
               <div className="doctor-card__name">{doctor?.fullName || 'Bác sĩ bất kỳ'}</div>
-              <div className="doctor-card__meta">{[branch?.name, branch?.district].filter(Boolean).join(' · ')}</div>
+              <div className="doctor-card__meta">
+                {[branch?.name, branchKm != null ? `${branchKm.toFixed(1).replace('.', ',')} km` : branch?.district].filter(Boolean).join(' · ')}
+              </div>
             </div>
             <button type="button" className="link" onClick={() => setPickDoctor(true)}>
               Đổi
@@ -331,9 +377,22 @@ export default function Booking({ params = {}, guest = false, onExit }) {
             })}
           </div>
 
-          <button type="button" className="dashed-btn" onClick={() => toast('Gửi ảnh triệu chứng đang được kết nối. Bạn mô tả ở bước Triệu chứng nhé.')}>
-            <Camera size={18} /> Gửi ảnh triệu chứng, chỉ số máy đo
+          <input ref={imgRef} type="file" accept="image/*" multiple hidden onChange={pickSymptomImages} />
+          <button type="button" className="dashed-btn" disabled={uploadingImg} onClick={() => imgRef.current?.click()}>
+            <Camera size={18} /> {uploadingImg ? 'Đang tải ảnh...' : symptomImages.length ? `Đã chọn ${symptomImages.length} ảnh · Thêm ảnh` : 'Gửi ảnh triệu chứng, chỉ số máy đo'}
           </button>
+          {symptomImages.length > 0 && (
+            <div className="symptom-thumbs">
+              {symptomImages.map((url, idx) => (
+                <div key={url} className="symptom-thumb">
+                  <img src={url} alt={`Triệu chứng ${idx + 1}`} />
+                  <button type="button" aria-label="Xóa ảnh" onClick={() => setSymptomImages((prev) => prev.filter((_, i) => i !== idx))}>
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </>
       )}
 
@@ -413,6 +472,7 @@ export default function Booking({ params = {}, guest = false, onExit }) {
               ['Dịch vụ', services.find((s) => s.id === serviceId)?.name || 'Khám và tư vấn chung'],
               ['Điện thoại', phone],
               ['Triệu chứng', symptoms],
+              ...(symptomImages.length ? [['Ảnh đính kèm', `${symptomImages.length} ảnh`]] : []),
             ].map(([k, v]) => (
               <div key={k} className="summary-row">
                 <span>{k}</span>
@@ -470,7 +530,7 @@ export default function Booking({ params = {}, guest = false, onExit }) {
                 setPickDoctor(false);
               }}
             >
-              <Avatar src={d.id === 'any' ? null : '/illustrations/doctor-female.png'} name="?" size={40} />
+              <Avatar src={d.id === 'any' ? null : d.avatarUrl || '/illustrations/doctor-female.png'} name={d.id === 'any' ? '?' : d.fullName} size={40} />
               <span className="list-row__main">
                 <span className="list-row__title" style={{ display: 'block' }}>
                   {d.fullName}

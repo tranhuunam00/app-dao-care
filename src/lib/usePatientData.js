@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiService } from '../services/api';
+import { currentHousehold } from './household';
 import { toDateKey } from './format';
 
 const ACTIVE_APPOINTMENT = ['BOOKED', 'CONFIRMED', 'CHECKED_IN'];
@@ -56,12 +57,13 @@ export function usePatientData(patient) {
   }, [load]);
 
   const upcoming = pickUpcoming(state.appointments, state.visits, state.branches);
-  // Nhóm chăm sóc: bác sĩ / điều dưỡng / chi nhánh của lượt khám gần nhất, nếu chưa khám thì theo lịch hẹn
+  const hh = currentHousehold();
+  // Nhóm chăm sóc: lượt khám gần nhất → lịch hẹn sắp tới → bác sĩ/chi nhánh đã chọn ở hộ gia đình
   const lastVisit = state.visits.find((v) => v.currentDoctor) || state.visits[0] || null;
   const careTeam = {
-    doctor: lastVisit?.currentDoctor || upcoming?.doctor || null,
-    nurse: state.visits.find((v) => v.currentNurse)?.currentNurse || null,
-    branch: lastVisit?.branch || upcoming?.branch || state.branches.find((b) => b.id === lastVisit?.branchId) || null,
+    doctor: lastVisit?.currentDoctor || upcoming?.doctor || hh?.primaryDoctor || null,
+    nurse: state.visits.find((v) => v.currentNurse)?.currentNurse || hh?.primaryNurse || null,
+    branch: lastVisit?.branch || upcoming?.branch || state.branches.find((b) => b.id === (lastVisit?.branchId || hh?.branchId)) || hh?.branch || null,
   };
 
   return { ...state, upcoming, careTeam, reload: load };

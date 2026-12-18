@@ -47,7 +47,7 @@ function vaccinePlan(patient, declared) {
 }
 
 const STATUS = {
-  missing: { label: 'Chưa ghi nhận', tone: 'red' },
+  missing: { label: 'Quá hạn', tone: 'red' },
   soon: { label: 'Sắp tới', tone: 'amber' },
   later: { label: 'Sau này', tone: '' },
   done: { label: 'Đã tiêm', tone: 'green' },
@@ -59,6 +59,7 @@ export default function Prevention() {
   const [declared, setDeclared] = useState({});
   const [results, setResults] = useState({});
   const [saving, setSaving] = useState(false);
+  const [community, setCommunity] = useState(ARTICLES);
 
   // Sổ tiêm & kết quả sàng lọc lưu trên máy chủ: bác sĩ gia đình cùng xem được
   const load = useCallback(async () => {
@@ -72,6 +73,23 @@ export default function Prevention() {
   useEffect(() => {
     Promise.resolve().then(load);
   }, [load]);
+  useEffect(() => {
+    apiService
+      .getWebsiteContents({ kind: 'ARTICLE' })
+      .then((list) => {
+        if (Array.isArray(list) && list.length) {
+          setCommunity(
+            list.map((c) => ({
+              id: c.slug || c.id,
+              topic: c.filterTopic || c.topic || 'Sức khỏe',
+              minutes: c.readingMinutes || 5,
+              title: c.title,
+            })),
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [declaring, setDeclaring] = useState(false);
   const [form, setForm] = useState({ id: '', date: toDateKey() });
   const age = ageInYears(patient.dob);
@@ -141,7 +159,7 @@ export default function Prevention() {
                 </div>
               </div>
               <div className="vax-due">
-                <small>Chưa ghi nhận</small>
+                <small>Quá hạn</small>
                 <b>
                   {missing} <span>mũi</span>
                 </b>
@@ -170,6 +188,8 @@ export default function Prevention() {
                 </div>
                 {v.status === 'done' ? (
                   v.repeatYears ? <span className="vax-row__aside">Nhắc lại {fullDate(v.due)}</span> : null
+                ) : v.status === 'soon' && v.days > 7 && v.repeatYears ? (
+                  <span className="vax-row__aside">Nhắc trước 7 ngày</span>
                 ) : (
                   <button type="button" className="btn btn--primary btn--sm" onClick={() => book(`Tiêm ${v.name} ${v.dose}`)}>
                     Đặt lịch
@@ -228,7 +248,7 @@ export default function Prevention() {
 
       {tab === 'community' && (
         <>
-          {ARTICLES.map((a) => (
+          {community.map((a) => (
             <button key={a.id} type="button" className="article-row" onClick={() => go('library', { article: a.id })}>
               <span className="article-row__thumb">
                 <BookOpen size={22} />

@@ -54,6 +54,7 @@ function BmiTool({ sex, setSex, onResult, initial }) {
       label: cls.label,
       level,
       note: `Vòng eo ${highWaist ? 'từ' : 'dưới'} ngưỡng ${waistLimit} cm${highWaist ? ' – có béo bụng' : ''}.`,
+      answers: { sex, height: h, weight: w, waist },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [h, w, waist, sex]);
@@ -81,7 +82,7 @@ function BpTool({ onResult, initial }) {
   const [dia, setDia] = useState(initial.dia || 80);
   useEffect(() => {
     const c = classifyHomeBp(sys, dia);
-    onResult({ caption: 'Huyết áp tại nhà', value: `${sys}/${dia}`, label: c.label, level: c.level, note: c.note });
+    onResult({ caption: 'Huyết áp tại nhà', value: `${sys}/${dia}`, label: c.label, level: c.level, note: c.note, answers: { sys, dia } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sys, dia]);
   return (
@@ -101,7 +102,7 @@ function QuizTool({ tool, ctx, onResult }) {
   useEffect(() => {
     if (!complete) return onResult(null);
     const r = tool.evaluate(answers, ctx);
-    onResult({ caption: 'Kết quả', ...r });
+    onResult({ caption: 'Kết quả', ...r, answers: { sex: ctx.sex, ...answers } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers, complete]);
   return (
@@ -150,6 +151,7 @@ export default function Screening({ params = {} }) {
         score: Number.isFinite(score) ? score : undefined,
         level: LEVEL_TO_API[result.level] || 'LOW',
         summary: [result.label, result.value].filter(Boolean).join(' · ').slice(0, 500),
+        answers: result.answers || {},
       });
       toast('Đã lưu kết quả vào hồ sơ · bác sĩ gia đình xem được.');
     } catch (err) {

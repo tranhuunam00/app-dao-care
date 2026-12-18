@@ -81,13 +81,39 @@ export async function syncHousehold(patients) {
 }
 
 /** Lưu quan hệ lên máy chủ (đổi chủ hộ chỉ nhân viên phòng khám làm được). */
-export async function saveRelationRemote(patientId, relation) {
-  if (!household || relation === OWNER || !TO_API[relation]) return;
+export async function saveRelationRemote(patientId, relation, access) {
+  if (!household || (!TO_API[relation] && !access)) return household;
   const member = household.members.find((m) => m.patientId === patientId);
-  if (member?.relation === 'OWNER') return;
-  household = member
-    ? await apiService.updateHouseholdMember(member.id, { relation: TO_API[relation] })
-    : await apiService.addHouseholdMember(household.id, { patientId, relation: TO_API[relation] });
+  if (member?.relation === 'OWNER' && !access) return household;
+  const body = {};
+  if (relation && relation !== OWNER && TO_API[relation] && member?.relation !== 'OWNER') {
+    body.relation = TO_API[relation];
+  }
+  if (access && member?.relation !== 'OWNER') {
+    body.access = access;
+  }
+  if (!Object.keys(body).length) return household;
+  const updated = member
+    ? await apiService.updateHouseholdMember(member.id, body)
+    : await apiService.addHouseholdMember(household.id, { patientId, relation: body.relation || 'OTHER', access: access || 'VIEW' });
+  if (updated?.members) {
+    household = updated;
+  } else {
+    household = (await apiService.getMyHousehold().catch(() => null)) || household;
+  }
+  return household;
+}
+
+export function accessOf(patientId) {
+  const member = household?.members?.find((m) => m.patientId === patientId);
+  if (!member) return 'FULL';
+  return member.access === 'VIEW' ? 'VIEW' : 'FULL';
+}
+
+export async function refreshHouseholdCache() {
+  const hh = await apiService.getMyHousehold().catch(() => null);
+  if (hh) household = hh;
+  return household;
 }
 
 export function saveRelation(patientId, relation) {
@@ -136,8 +162,9 @@ export function memberCaption(patient, owner, relations, age) {
   return [rel === OWNER ? 'Chủ hộ' : rel, age].filter(Boolean).join(', ');
 }
 
-/** Ảnh minh họa theo giới tính và tuổi (bộ hình trong bản thiết kế). */
+/** Ảnh đại diện thật nếu có, fallback minh họa theo giới tính và tuổi. */
 export function avatarFor(patient) {
+  if (patient?.avatarUrl) return patient.avatarUrl;
   const age = ageInYears(patient?.dob);
   if (patient?.gender === 'FEMALE') {
     if (age != null && age < 13) return '/illustrations/member-girl.png';

@@ -1,28 +1,51 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, Bookmark, BookOpen, Search } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Sheet, Tag, TopBar } from '../components/ui';
 import { ARTICLES, LIBRARY_TOPICS, LIBRARY_TYPES } from '../data/library';
 import { TOOLS } from '../data/screeningTools';
 import { readLocal, writeLocal } from '../lib/localStore';
+import { apiService } from '../services/api';
 
 const BOOKMARK_KEY = 'library-bookmarks';
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
+const KIND_TO_TYPE = { ARTICLE: 'article', SEASON: 'guide', INFOGRAPHIC: 'infographic' };
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
+
+function fromCms(c) {
+  const reviewer = c.reviewer?.fullName ? `${c.reviewer.fullName} thẩm định` : 'Đội ngũ y khoa D-CARE';
+  const blocks = [...(c.body || [])];
+  if (!blocks.length && c.summary) blocks.push(c.summary);
+  if (c.bullets?.length) blocks.push({ list: c.bullets });
+  if (c.steps?.length) blocks.push({ list: c.steps.map((s) => (s.text ? `${s.title}: ${s.text}` : s.title)) });
+  return {
+    id: c.slug || c.id,
+    type: KIND_TO_TYPE[c.kind] || 'article',
+    topic: c.filterTopic || c.topic || 'Bệnh mạn tính',
+    minutes: c.readingMinutes || 5,
+    featured: Boolean(c.isFeatured),
+    title: c.title,
+    author: c.months ? `Cẩm nang · ${c.months}` : reviewer,
+    body: blocks,
+  };
+}
 
 function ArticleBody({ article }) {
   return (
     <div className="article-body">
-      {article.body.map((block, i) =>
-        typeof block === 'string' ? (
-          <p key={i}>{block}</p>
-        ) : (
-          <ol key={i}>
-            {block.list.map((li) => (
-              <li key={li}>{li}</li>
-            ))}
-          </ol>
-        ),
-      )}
+      {(article.body || []).map((block, i) => {
+        if (typeof block === 'string') return <p key={i}>{block}</p>;
+        if (block.heading) return <h3 key={i} style={{ margin: '10px 0 4px', fontSize: 16 }}>{block.heading}</h3>;
+        if (block.list?.length) {
+          return (
+            <ol key={i}>
+              {block.list.map((li) => (
+                <li key={li}>{li}</li>
+              ))}
+            </ol>
+          );
+        }
+        return null;
+      })}
       <p className="hint">Nội dung tham khảo, không thay thế tư vấn của bác sĩ.</p>
     </div>
   );
@@ -30,11 +53,33 @@ function ArticleBody({ article }) {
 
 export default function Library({ params = {} }) {
   const { go } = useApp();
+  const [items, setItems] = useState(ARTICLES);
   const [type, setType] = useState('article');
   const [topic, setTopic] = useState('Tất cả');
   const [q, setQ] = useState('');
   const [marks, setMarks] = useState(() => readLocal(BOOKMARK_KEY, []));
   const [open, setOpen] = useState(() => ARTICLES.find((a) => a.id === params.article) || null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiService
+      .getWebsiteContents()
+      .then((list) => {
+        if (cancelled || !Array.isArray(list)) return;
+        const mapped = list.filter((c) => KIND_TO_TYPE[c.kind]).map(fromCms);
+        if (mapped.length) {
+          setItems(mapped);
+          if (params.article) {
+            const match = mapped.find((a) => a.id === params.article);
+            if (match) setOpen(match);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [params.article]);
 
   const toggleMark = (id) => {
     const next = marks.includes(id) ? marks.filter((m) => m !== id) : [...marks, id];
@@ -43,9 +88,11 @@ export default function Library({ params = {} }) {
   };
 
   const query = norm(q);
-  const list = ARTICLES.filter((a) => a.type === type && (topic === 'Tất cả' || a.topic === topic) && (!query || norm(`${a.title} ${a.topic}`).includes(query)));
+  const list = items.filter(
+    (a) => a.type === type && (topic === 'Tất cả' || a.topic === topic) && (!query || norm(`${a.title} ${a.topic}`).includes(query)),
+  );
   const tools = TOOLS.filter((t) => !query || norm(`${t.title} ${t.group}`).includes(query));
-  const featured = list.find((a) => a.featured) || null;
+  const featured = list.find((a) => a.featured) || (list.length ? list[0] : null);
   const rest = list.filter((a) => a !== featured);
 
   const Mark = ({ id, dark }) => (

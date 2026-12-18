@@ -3,6 +3,7 @@ import { ArrowRight, Bell, BookOpen, CalendarDays, FileText, MessageSquare, Phon
 import { useApp } from '../AppContext';
 import { Avatar, Sheet, Tag, ThemeToggle } from '../components/ui';
 import AppointmentSheet from '../components/AppointmentSheet';
+import SupportChatSheet from '../components/SupportChatSheet';
 import { usePatientData } from '../lib/usePatientData';
 import { chipLabel, memberCaption } from '../lib/household';
 import { ageLabel, hhmm, initial, longDay, parseDateKey, relativeTime, shortDay, toDateKey } from '../lib/format';
@@ -40,6 +41,7 @@ export default function Home() {
   const [intakes, setIntakes] = useState([]);
   const [showAppt, setShowAppt] = useState(false);
   const [showBell, setShowBell] = useState(false);
+  const [showChat, setShowChat] = useState(false);
   const greetName = owner?.fullName || patient.fullName;
   const memberName = chipLabel(patient, owner, relations);
 
@@ -137,7 +139,7 @@ export default function Home() {
           <div className="care-team__people">
             {careTeam.doctor && (
               <div className="person">
-                <Avatar src="/illustrations/doctor-female.png" size={38} />
+                <Avatar src={careTeam.doctor.avatarUrl || '/illustrations/doctor-female.png'} name={careTeam.doctor.fullName} size={38} />
                 <div style={{ minWidth: 0 }}>
                   <b>{careTeam.doctor.fullName}</b>
                   <small>Bác sĩ GĐ</small>
@@ -146,7 +148,7 @@ export default function Home() {
             )}
             {careTeam.nurse && (
               <div className="person">
-                <Avatar src="/illustrations/nurse-female.png" size={38} />
+                <Avatar src={careTeam.nurse.avatarUrl || '/illustrations/nurse-female.png'} name={careTeam.nurse.fullName} size={38} />
                 <div style={{ minWidth: 0 }}>
                   <b>{careTeam.nurse.fullName}</b>
                   <small>Điều phối</small>
@@ -161,9 +163,9 @@ export default function Home() {
           <button type="button" className="care-btn care-btn--video" onClick={() => go('video')}>
             <Video size={18} /> Video
           </button>
-          <a className="care-btn" href={hotline ? `sms:${hotline}` : undefined} onClick={(e) => !hotline && (e.preventDefault(), toast('Chưa có số liên hệ của chi nhánh.'))}>
+          <button type="button" className="care-btn" onClick={() => setShowChat(true)}>
             <MessageSquare size={17} /> Chat
-          </a>
+          </button>
           <a className="care-btn" href={hotline ? callHref(hotline) : undefined} onClick={(e) => !hotline && (e.preventDefault(), toast('Chưa có số liên hệ của chi nhánh.'))}>
             <Phone size={17} /> Gọi
           </a>
@@ -260,6 +262,7 @@ export default function Home() {
       </div>
 
       {showAppt && upcoming && <AppointmentSheet appointment={upcoming} onClose={() => setShowAppt(false)} onChanged={reload} />}
+      {showChat && <SupportChatSheet patient={patient} hotline={hotline} onClose={() => setShowChat(false)} />}
       {showBell && (
         <Sheet title="Thông báo" onClose={() => setShowBell(false)}>
           {alerts.length ? (

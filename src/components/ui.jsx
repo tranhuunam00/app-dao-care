@@ -61,7 +61,7 @@ export function Avatar({ src, name, size = 40, patient }) {
   const image = src || (patient ? avatarFor(patient) : null);
   return (
     <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }}>
-      {image ? <img src={image} alt="" draggable={false} /> : String(name || '?').charAt(0)}
+      {image ? <img src={image} alt="" draggable={false} referrerPolicy="no-referrer" /> : String(name || '?').charAt(0)}
     </span>
   );
 }

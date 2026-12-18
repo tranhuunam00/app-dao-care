@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, FileText, Link2, QrCode, Upload } from 'lucide-react';
+import QRCode from 'qrcode';
+import { ArrowRight, CheckCircle2, FileText, Link2, QrCode, Upload } from 'lucide-react';
 import { useApp } from '../AppContext';
-import { MemberSwitch, Tag, TopBar } from '../components/ui';
+import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
 import { useReferrals } from '../lib/care';
 import { dayMonth } from '../lib/format';
 import { apiService } from '../services/api';
@@ -43,6 +44,8 @@ export default function Connect() {
   const { go, toast, patient } = useApp();
   const { items, loading, reload } = useReferrals(patient);
   const [uploading, setUploading] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
+  const [dischargeOpen, setDischargeOpen] = useState(false);
   const fileRef = useRef(null);
   const openList = items.filter((r) => OPEN_STATUSES.includes(r.status));
   const current = openList[0] || items[0] || null;
@@ -50,6 +53,17 @@ export default function Connect() {
   const done = current ? DONE_STEPS[current.status] ?? 0 : 0;
   const link = current?.accessToken ? `${PORTAL_BASE}/partner/referral/${current.accessToken}` : null;
   const canUpload = current && ['SENT', 'VIEWED'].includes(current.status);
+
+  useEffect(() => {
+    if (!link) return setQrUrl('');
+    let cancelled = false;
+    QRCode.toDataURL(link, { width: 200, margin: 1, color: { dark: '#0c3060', light: '#ffffff' } })
+      .then((u) => !cancelled && setQrUrl(u))
+      .catch(() => !cancelled && setQrUrl(''));
+    return () => {
+      cancelled = true;
+    };
+  }, [link]);
 
   const share = async () => {
     if (!link) return;
@@ -92,8 +106,10 @@ export default function Connect() {
           <span>{current?.code || '—'}</span>
         </div>
         <div className="referral__body">
-          <div className={`referral__qr${current?.otpCode ? '' : ' is-empty'}`}>
-            {current?.otpCode ? (
+          <div className={`referral__qr${current?.otpCode || qrUrl ? '' : ' is-empty'}`}>
+            {qrUrl ? (
+              <img src={qrUrl} alt={`QR phiếu ${current?.code || ''}`} style={{ width: 92, height: 92, display: 'block' }} />
+            ) : current?.otpCode ? (
               <div style={{ textAlign: 'center' }}>
                 <small style={{ display: 'block', fontSize: 11, color: 'var(--text-2)' }}>Mã OTP</small>
                 <b style={{ fontSize: 22, letterSpacing: 3, color: 'var(--navy)' }}>{current.otpCode}</b>
@@ -107,6 +123,7 @@ export default function Connect() {
             <div className="referral__to">→ {current?.partnerName || 'Bệnh viện đối tác'}</div>
             <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <Tag tone={STATUS_TAG[current?.status]?.tone || 'mint'}>{STATUS_TAG[current?.status]?.label || 'Hiệu lực 72 giờ · OTP'}</Tag>
+              {current?.otpCode && <Tag tone="amber">OTP {current.otpCode}</Tag>}
               {countdown && <Tag tone="amber">Còn {countdown}</Tag>}
             </div>
           </div>
@@ -187,14 +204,48 @@ export default function Connect() {
         </section>
       )}
 
-      <button type="button" className="mint-row" onClick={() => go('booking', { need: 'Bệnh mạn tính', note: 'Theo dõi sau ra viện' })}>
+      <button type="button" className="mint-row" onClick={() => setDischargeOpen(true)}>
         <FileText size={22} />
         <span style={{ flex: 1 }}>
           <b>Theo dõi sau ra viện</b>
-          <small>Đặt lịch để bác sĩ gia đình lập lộ trình theo dõi</small>
+          <small>Lộ trình 4 tuần do bác sĩ gia đình lập</small>
         </span>
         <ArrowRight size={20} color="var(--teal)" />
       </button>
+
+      {dischargeOpen && (
+        <Sheet title="Lộ trình theo dõi sau ra viện" onClose={() => setDischargeOpen(false)}>
+          <p className="hint" style={{ marginTop: 0 }}>
+            Bác sĩ gia đình theo dõi sát 30 ngày đầu sau khi ra viện để giảm nguy cơ tái nhập viện cho <b>{patient.fullName}</b>.
+          </p>
+          <div className="loop-steps" style={{ margin: '10px 0 14px' }}>
+            {[
+              ['Tuần 1 · Đánh giá sau ra viện', 'Rà soát giấy ra viện, đơn thuốc mới và đo sinh hiệu tại nhà 2 lần/ngày'],
+              ['Tuần 2 · Điều chỉnh phác đồ', 'Tư vấn từ xa hoặc khám tại nhà kiểm tra huyết áp, đường huyết, tác dụng phụ'],
+              ['Tuần 3 · Phục hồi & cận lâm sàng', 'Làm lại xét nghiệm cơ bản (nếu có chỉ định) và tập phục hồi chức năng'],
+              ['Tuần 4 · Tổng kết & duy trì', 'Chuyển về theo dõi mạn tính định kỳ với nhóm chăm sóc D-CARE'],
+            ].map(([t, s], i) => (
+              <div key={t} className="loop-step is-current">
+                <span className="loop-dot" />
+                <div>
+                  <b>{i + 1}. {t}</b>
+                  <small>{s}</small>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn btn--primary btn--block"
+            onClick={() => {
+              setDischargeOpen(false);
+              go('booking', { need: 'Bệnh mạn tính', note: 'Theo dõi sau ra viện (lộ trình 4 tuần)' });
+            }}
+          >
+            <CheckCircle2 size={17} /> Đặt lịch bác sĩ lập lộ trình
+          </button>
+        </Sheet>
+      )}
     </div>
   );
 }

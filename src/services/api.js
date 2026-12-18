@@ -264,7 +264,7 @@ export const apiService = {
     try {
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   },
@@ -401,10 +401,36 @@ export const apiService = {
   getMyHousehold: async () => apiFetch('/care/households/mine'),
   createHousehold: async (ownerPatientId) =>
     apiFetch('/care/households', { method: 'POST', body: JSON.stringify({ ownerPatientId }) }),
+  updateHousehold: async (householdId, body) =>
+    apiFetch(`/care/households/${householdId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   addHouseholdMember: async (householdId, body) =>
     apiFetch(`/care/households/${householdId}/members`, { method: 'POST', body: JSON.stringify(body) }),
   updateHouseholdMember: async (memberId, body) =>
     apiFetch(`/care/household-members/${memberId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  uploadSymptomImage: async (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    const token = getAuthToken();
+    const res = await fetch(`${BASE_URL}/website/symptom-uploads`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!res.ok) throw new Error('Không tải được ảnh lên. Vui lòng thử lại.');
+    return res.json();
+  },
+
+  getWebsiteCatalog: async () => apiFetch('/website/packages'),
+  getWebsiteContents: async (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''));
+    return apiFetch(`/website/contents?${q}`);
+  },
+  getPublicDoctors: async () => apiFetch('/website/doctors'),
+  createPackageRegistration: async (body) =>
+    apiFetch('/website/registrations', { method: 'POST', body: JSON.stringify(body) }),
+  createSupportRequest: async (body) =>
+    apiFetch('/website/support-requests', { method: 'POST', body: JSON.stringify(body) }),
 
   getHomeVitals: async (patientId, days = 90) => apiFetch(`/care/patients/${patientId}/vitals?days=${days}`),
   recordVital: async (patientId, body) =>
