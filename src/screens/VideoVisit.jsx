@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, MessageSquare, Mic, MicOff, Monitor, PhoneOff, Video, VideoOff } from 'lucide-react';
+import { ChevronLeft, MessageSquare, Mic, MicOff, Monitor, PhoneOff, Star, Video, VideoOff } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Avatar, Sheet } from '../components/ui';
 import SupportChatSheet from '../components/SupportChatSheet';
 import { usePatientData } from '../lib/usePatientData';
 import { bpStatus, pulseStatus, spo2Status } from '../lib/health';
-import { dayMonth, hhmm, parseDateKey, shortDay } from '../lib/format';
+import { dayMonth, formatCallTimer, hhmm, parseDateKey, shortDay } from '../lib/format';
 import { apiService } from '../services/api';
 import { connectRealtimeSocket, ICE_SERVERS } from '../lib/realtime';
+
+const RATING_TAGS = ['Bác sĩ tận tâm', 'Âm thanh/hình nét', 'Giải thích dễ hiểu', 'Đúng giờ hẹn'];
 
 /**
  * Phòng khám từ xa khớp UI Design + WebRTC P2P thật 2 chiều qua Socket.IO signaling:
@@ -26,6 +28,13 @@ export default function VideoVisit() {
   const [previewImgs, setPreviewImgs] = useState(false);
   const [session, setSession] = useState(null);
   const [peerConnected, setPeerConnected] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [ratingOpen, setRatingOpen] = useState(false);
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingTags, setRatingTags] = useState(['Bác sĩ tận tâm']);
+  const [ratingComment, setRatingComment] = useState('');
+  const [savingRating, setSavingRating] = useState(false);
+  const everConnectedRef = useRef(false);
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -38,7 +47,7 @@ export default function VideoVisit() {
   const doctorName = remote?.doctor?.fullName || careTeam.doctor?.fullName || 'Bác sĩ gia đình';
   const doctorAvatar = remote?.doctor?.avatarUrl || careTeam.doctor?.avatarUrl || '/illustrations/video-doctor.png';
   const status = peerConnected
-    ? `Phòng ${session?.roomCode || ''} · Trực tiếp`
+    ? `${formatCallTimer(elapsedSec)} · Kết nối ổn định`
     : remote
       ? `Lịch ${shortDay(parseDateKey(remote.appointmentDate))} · ${hhmm(remote.startTime)}`
       : session?.roomCode
@@ -240,11 +249,44 @@ export default function VideoVisit() {
     }
   }, [mic, cam, session?.roomCode]);
 
+  // Bộ đếm thời gian cuộc gọi trực tiếp (mm:ss) khi kết nối với bác sĩ
+  useEffect(() => {
+    if (!peerConnected) return;
+    everConnectedRef.current = true;
+    const t = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [peerConnected]);
+
   const endAndLeave = async () => {
     if (session?.id) {
       await apiService.endTelehealthSession(session.id).catch(() => { });
     }
+    if (everConnectedRef.current && session?.id && !ratingOpen) {
+      setRatingOpen(true);
+      return;
+    }
     back();
+  };
+
+  const submitRating = async () => {
+    setSavingRating(true);
+    try {
+      await apiService.rateConsultation({
+        patientId: patient.id,
+        doctorId: remote?.doctorId || careTeam.doctor?.id || undefined,
+        appointmentId: remote?.id || undefined,
+        telehealthSessionId: session?.id || undefined,
+        rating: ratingStars,
+        tags: ratingTags,
+        comment: ratingComment.trim() || undefined,
+      });
+      toast('Cảm ơn bạn đã đánh giá buổi tư vấn!');
+    } catch {
+      /* bỏ qua lỗi mạng khi rời phòng */
+    } finally {
+      setSavingRating(false);
+      back();
+    }
   };
 
   const cells = labItems.length
@@ -387,6 +429,58 @@ export default function VideoVisit() {
             {symptomImages.map((u, idx) => (
               <img key={u} src={u} alt={`Ảnh triệu chứng ${idx + 1}`} style={{ width: '100%', borderRadius: 12, objectFit: 'cover' }} />
             ))}
+          </div>
+        </Sheet>
+      )}
+
+      {ratingOpen && (
+        <Sheet title="Đánh giá buổi khám từ xa" onClose={back}>
+          <p className="hint" style={{ margin: 0, textAlign: 'center' }}>
+            Cảm nhận của bạn giúp <b>{doctorName}</b> và D-CARE phục vụ tốt hơn.
+          </p>
+          <div className="star-picker" role="radiogroup" aria-label="Số sao hài lòng">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={n <= ratingStars ? 'is-on' : ''}
+                onClick={() => setRatingStars(n)}
+                aria-label={`${n} sao`}
+              >
+                <Star size={22} fill={n <= ratingStars ? 'currentColor' : 'none'} />
+              </button>
+            ))}
+          </div>
+          <div className="pill-chips">
+            {RATING_TAGS.map((tag) => {
+              const active = ratingTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  className={`pill-chip${active ? ' is-selected' : ''}`}
+                  onClick={() => setRatingTags((prev) => (active ? prev.filter((x) => x !== tag) : [...prev, tag]))}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+          <textarea
+            className="textarea"
+            rows={2}
+            value={ratingComment}
+            onChange={(e) => setRatingComment(e.target.value)}
+            placeholder="Góp ý thêm cho bác sĩ (không bắt buộc)..."
+            maxLength={500}
+          />
+          <div className="action-duo">
+            <button type="button" className="btn btn--outline" onClick={back} disabled={savingRating}>
+              Bỏ qua
+            </button>
+            <button type="button" className="btn btn--primary" onClick={submitRating} disabled={savingRating}>
+              {savingRating ? 'Đang gửi...' : `Gửi ${ratingStars} sao`}
+            </button>
           </div>
         </Sheet>
       )}

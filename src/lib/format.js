@@ -47,7 +47,20 @@ export function relativeTime(value) {
   return `${hhmm} · ${dayMonth(d)}`;
 }
 
-export const hhmm = (t) => String(t || '').slice(0, 5);
+export function hhmm(t) {
+  if (!t) return '';
+  if (typeof t === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(t.trim())) {
+    return t.trim().slice(0, 5);
+  }
+  const d = t instanceof Date ? t : new Date(t);
+  if (Number.isNaN(d.getTime())) return String(t).slice(0, 5);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function formatCallTimer(totalSeconds = 0) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+}
 
 export function ageLabel(dob) {
   const age = ageInYears(dob);

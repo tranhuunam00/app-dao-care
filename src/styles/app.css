@@ -581,6 +581,10 @@ img { display: block; max-width: 100%; }
 .video__pip video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 .video__stage video.video__remote { width: 100%; height: 100%; object-fit: cover; display: block; background: #07111d; }
 .video__meta-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.video__meta-duo .card { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; width: 100%; text-align: left; min-width: 0; }
+.star-picker { display: flex; justify-content: center; gap: 10px; padding: 8px 0; }
+.star-picker button { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; transition: 0.15s; }
+.star-picker button.is-on { background: var(--amber-soft); color: #d97706; }
 
 /* Chat realtime thread */
 .chat-thread { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); }
