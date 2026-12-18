@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, MessageSquare, Mic, MicOff, Monitor, PhoneOff, Star, Video, VideoOff } from 'lucide-react';
+import { ChevronLeft, MessageSquare, Mic, MicOff, Monitor, PhoneOff, Star, Video, VideoOff, Volume2 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Avatar, Sheet } from '../components/ui';
 import SupportChatSheet from '../components/SupportChatSheet';
@@ -7,7 +7,9 @@ import { usePatientData } from '../lib/usePatientData';
 import { bpStatus, pulseStatus, spo2Status } from '../lib/health';
 import { dayMonth, formatCallTimer, hhmm, parseDateKey, shortDay } from '../lib/format';
 import { apiService } from '../services/api';
-import { connectRealtimeSocket, ICE_SERVERS } from '../lib/realtime';
+import { connectRealtimeSocket, getIceServers } from '../lib/realtime';
+import { resetCallAudio, setSpeakerphone } from '../lib/speaker';
+import { pushNotice } from '../lib/notices';
 import { startRingbackTone, stopRingbackTone, unlockRingbackAudio } from '../lib/callTone';
 
 const RATING_TAGS = ['Bác sĩ tận tâm', 'Âm thanh/hình nét', 'Giải thích dễ hiểu', 'Đúng giờ hẹn'];
@@ -38,6 +40,14 @@ export default function VideoVisit() {
   const [ratingComment, setRatingComment] = useState('');
   const [savingRating, setSavingRating] = useState(false);
   const everConnectedRef = useRef(false);
+  const endingRef = useRef(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [peerLeft, setPeerLeft] = useState(false);
+  const [endedBy, setEndedBy] = useState('');
+  // Bác sĩ có gửi tiếng / hình không (máy bác sĩ thiếu micro → báo rõ thay vì im lặng)
+  const [remoteMedia, setRemoteMedia] = useState({ audio: true, video: true });
+  const [liveDoctorName, setLiveDoctorName] = useState('');
+  const remoteAudioRef = useRef(null);
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -47,10 +57,14 @@ export default function VideoVisit() {
   const remote = upcoming && /\[Từ xa\]/.test(upcoming.notes || '') ? upcoming : null;
   const latestVisit = visits.find((v) => v.bloodPressure || v.pulse || v.spo2) || visits[0];
   const latestBpVisit = visits.find((v) => v.bloodPressure);
-  const doctorName = remote?.doctor?.fullName || careTeam.doctor?.fullName || 'Bác sĩ gia đình';
+  const doctorName = liveDoctorName || remote?.doctor?.fullName || careTeam.doctor?.fullName || 'Bác sĩ gia đình';
   const doctorAvatar = remote?.doctor?.avatarUrl || careTeam.doctor?.avatarUrl || '/illustrations/video-doctor.png';
-  const status = peerConnected
+  const status = endedBy
+    ? `${endedBy} đã kết thúc buổi khám`
+    : peerConnected
     ? `${formatCallTimer(elapsedSec)} · Kết nối ổn định`
+    : peerLeft
+      ? 'Bác sĩ tạm rời phòng · đang chờ vào lại'
     : remote
       ? `Lịch ${shortDay(parseDateKey(remote.appointmentDate))} · ${hhmm(remote.startTime)}`
       : session?.roomCode
@@ -89,6 +103,8 @@ export default function VideoVisit() {
     let onAnswer;
     let onIce;
     let onPeerLeft;
+    let onEnded;
+    let iceServers = null;
 
     const cleanupMedia = () => {
       pcRef.current?.close();
@@ -96,31 +112,72 @@ export default function VideoVisit() {
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
       if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+    };
+
+    // Phát tiếng bác sĩ qua thẻ <audio> riêng (video để muted): không phụ thuộc khung video
+    // có đang hiển thị hay không, và báo rõ khi trình duyệt chặn tự phát âm thanh.
+    const playRemoteAudio = (stream) => {
+      const el = remoteAudioRef.current;
+      if (!el || !stream) return;
+      if (el.srcObject !== stream) el.srcObject = stream;
+      el.muted = false;
+      el.volume = 1;
+      const p = el.play?.();
+      if (p?.then) {
+        p.then(() => active && setAudioBlocked(false)).catch(() => active && setAudioBlocked(true));
+      }
     };
 
     const ensurePeer = (roomCode, sock) => {
       if (pcRef.current) return pcRef.current;
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: iceServers || undefined });
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => {
           pc.addTrack(track, localStreamRef.current);
         });
       }
+      // Không có mic/camera vẫn nhận được tiếng & hình bác sĩ (tránh offer rỗng không kết nối)
+      ['audio', 'video'].forEach((kind) => {
+        if (!pc.getTransceivers().some((t) => (t.sender.track?.kind || t.receiver.track?.kind) === kind)) {
+          pc.addTransceiver(kind, { direction: 'recvonly' });
+        }
+      });
       pc.onicecandidate = (e) => {
         if (e.candidate) sock.emit('rtc:ice', { roomCode, candidate: e.candidate });
       };
       pc.ontrack = (e) => {
-        const [stream] = e.streams;
-        if (remoteVideoRef.current && stream) {
+        const stream = e.streams[0] || new MediaStream([e.track]);
+        if (remoteVideoRef.current && remoteVideoRef.current.srcObject !== stream) {
           remoteVideoRef.current.srcObject = stream;
           remoteVideoRef.current.play?.().catch(() => {});
-          if (active) setPeerConnected(true);
+        }
+        playRemoteAudio(stream);
+        if (active) {
+          setPeerConnected(true);
+          setPeerLeft(false);
         }
       };
+      const readRemoteMedia = () => {
+        const sends = (kind) =>
+          pc.getTransceivers().some(
+            (t) => (t.receiver.track?.kind === kind) && ['sendrecv', 'recvonly'].includes(t.currentDirection),
+          );
+        if (active) setRemoteMedia({ audio: sends('audio'), video: sends('video') });
+      };
       pc.onconnectionstatechange = () => {
-        if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+        if (pc.connectionState === 'connected') {
+          readRemoteMedia();
+          if (active) {
+            setPeerConnected(true);
+            setPeerLeft(false);
+          }
+        } else if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
           if (active) setPeerConnected(false);
         }
+      };
+      pc.onsignalingstatechange = () => {
+        if (pc.signalingState === 'stable' && pc.connectionState === 'connected') readRemoteMedia();
       };
       pcRef.current = pc;
       return pc;
@@ -183,7 +240,10 @@ export default function VideoVisit() {
       try {
         // Mở phòng & báo bác sĩ NGAY (không để lỗi quyền camera làm kẹt không gọi được bác sĩ)
         const sessPromise = apiService.getOrOpenTelehealthSession(patient.id);
+        const icePromise = getIceServers();
+        setSpeakerphone(true);
         await acquireMedia();
+        iceServers = await icePromise;
         const sess = await sessPromise;
         if (!active) return;
         setSession(sess);
@@ -195,6 +255,8 @@ export default function VideoVisit() {
         onConnect = () => {
           if (!active) return;
           socket.emit('rtc:join', { roomCode: sess.roomCode }, async (ack) => {
+            const staffPeer = ack?.peers?.find((p) => p.roleName && p.roleName !== 'PATIENT');
+            if (staffPeer?.displayName && active) setLiveDoctorName(staffPeer.displayName);
             if (ack?.peersInRoom > 0) {
               const pc = ensurePeer(sess.roomCode, socket);
               const offer = await pc.createOffer();
@@ -204,7 +266,8 @@ export default function VideoVisit() {
           });
         };
 
-        onPeerJoined = () => {
+        onPeerJoined = (peer) => {
+          if (peer?.roleName && peer.roleName !== 'PATIENT' && peer.displayName && active) setLiveDoctorName(peer.displayName);
           // Chỉ bên mới tham gia phòng (peersInRoom > 0) phát offer trước để tránh WebRTC glare
           ensurePeer(sess.roomCode, socket);
         };
@@ -235,10 +298,36 @@ export default function VideoVisit() {
         };
 
         onPeerLeft = () => {
-          if (active) setPeerConnected(false);
+          if (active) {
+            setPeerConnected(false);
+            setPeerLeft(true);
+          }
           if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+          if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
           pcRef.current?.close();
           pcRef.current = null;
+        };
+
+        // Bác sĩ (hoặc máy khác trong hộ) bấm Kết thúc: thoát cuộc gọi trên app luôn
+        onEnded = (payload) => {
+          if (!active || endingRef.current) return;
+          if (payload?.roomCode && payload.roomCode !== sess.roomCode) return;
+          endingRef.current = true;
+          stopRingbackTone();
+          cleanupMedia();
+          resetCallAudio();
+          setPeerConnected(false);
+          const who = payload?.endedByRole === 'STAFF' ? payload?.endedByName || 'Bác sĩ' : 'Người nhà';
+          setEndedBy(who);
+          pushNotice({
+            kind: 'CALL_ENDED',
+            title: `${who} đã kết thúc buổi khám từ xa`,
+            body: payload?.durationSeconds ? `Thời lượng ${formatCallTimer(payload.durationSeconds)}` : `Phòng ${sess.roomCode}`,
+            read: true,
+          });
+          toast(`${who} đã kết thúc buổi khám từ xa.`);
+          if (everConnectedRef.current) setRatingOpen(true);
+          else back();
         };
 
         if (socket.connected) onConnect();
@@ -248,6 +337,7 @@ export default function VideoVisit() {
         socket.on('rtc:answer', onAnswer);
         socket.on('rtc:ice', onIce);
         socket.on('rtc:peer-left', onPeerLeft);
+        socket.on('rtc:ended', onEnded);
       } catch {
         /* giữ chế độ phòng chờ khi offline */
       }
@@ -266,20 +356,32 @@ export default function VideoVisit() {
         if (onAnswer) socket.off('rtc:answer', onAnswer);
         if (onIce) socket.off('rtc:ice', onIce);
         if (onPeerLeft) socket.off('rtc:peer-left', onPeerLeft);
+        if (onEnded) socket.off('rtc:ended', onEnded);
       }
       cleanupMedia();
+      resetCallAudio();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patient?.id]);
+
+  const unmuteRemote = () => {
+    unlockRingbackAudio();
+    setSpeakerphone(true);
+    const el = remoteAudioRef.current;
+    if (!el) return;
+    el.muted = false;
+    el.play?.().then(() => setAudioBlocked(false)).catch(() => toast('Chưa phát được âm thanh — kiểm tra âm lượng điện thoại.'));
+  };
 
   // Tiếng "tút... tút..." nhạc chờ trong lúc đợi bác sĩ bắt máy
   useEffect(() => {
-    if (session?.roomCode && !peerConnected) {
+    if (session?.roomCode && !peerConnected && !endedBy) {
       startRingbackTone();
       return () => stopRingbackTone();
     }
     stopRingbackTone();
     return undefined;
-  }, [session?.roomCode, peerConnected]);
+  }, [session?.roomCode, peerConnected, endedBy]);
 
   const retryMedia = async () => {
     unlockRingbackAudio();
@@ -343,8 +445,10 @@ export default function VideoVisit() {
   }, [peerConnected]);
 
   const endAndLeave = async () => {
+    if (ratingOpen) return back();
+    endingRef.current = true;
     stopRingbackTone();
-    if (session?.id) {
+    if (session?.id && !endedBy) {
       await apiService.endTelehealthSession(session.id).catch(() => { });
     }
     if (everConnectedRef.current && session?.id && !ratingOpen) {
@@ -392,14 +496,16 @@ export default function VideoVisit() {
   return (
     <div className="video">
       <div className="video__stage">
+        <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
         <video
           ref={remoteVideoRef}
           className="video__remote"
           autoPlay
           playsInline
-          style={{ display: peerConnected ? 'block' : 'none' }}
+          muted
+          style={{ display: peerConnected && remoteMedia.video ? 'block' : 'none' }}
         />
-        {!peerConnected && (
+        {!(peerConnected && remoteMedia.video) && (
           <img src={doctorAvatar} alt="" draggable={false} referrerPolicy="no-referrer" />
         )}
 
@@ -415,6 +521,17 @@ export default function VideoVisit() {
             {peerConnected ? 'Đang kết nối' : remote ? 'Đang khám' : 'Phòng chờ'}
           </span>
         </div>
+
+        {peerConnected && !remoteMedia.audio && (
+          <div className="video__unmute video__unmute--info" role="status">
+            Bác sĩ chưa bật micro — bạn chưa nghe được tiếng. Có thể nhắn tin trong lúc chờ.
+          </div>
+        )}
+        {peerConnected && remoteMedia.audio && audioBlocked && (
+          <button type="button" className="video__unmute" onClick={unmuteRemote}>
+            <Volume2 size={18} /> Chạm để nghe tiếng bác sĩ
+          </button>
+        )}
 
         <div className="video__pip" aria-label="Camera của bạn">
           <video

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Bell, BookOpen, CalendarDays, FileText, MessageSquare, Phone, Plus, Syringe, Video, Activity } from 'lucide-react';
+import { ArrowRight, Bell, BookOpen, CalendarDays, CalendarX, FileText, MessageSquare, Phone, PhoneMissed, Plus, Syringe, Video, Activity } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Avatar, Sheet, Tag, ThemeToggle } from '../components/ui';
 import AppointmentSheet from '../components/AppointmentSheet';
@@ -12,6 +12,8 @@ import { bpStatus, parseBp, slotOf, todayDoses } from '../lib/health';
 import { apiService } from '../services/api';
 import { ageInYears } from '../utils/vitals';
 import { unlockRingbackAudio } from '../lib/callTone';
+import { markNoticesRead, readNotices, subscribeNotices } from '../lib/notices';
+import { connectRealtimeSocket } from '../lib/realtime';
 import { TOOLS } from '../data/screeningTools';
 
 /** Đường xu hướng nhỏ cho huyết áp tâm thu. */
@@ -43,6 +45,8 @@ export default function Home() {
   const [showAppt, setShowAppt] = useState(false);
   const [showBell, setShowBell] = useState(false);
   const [showChat, setShowChat] = useState(false);
+  const [notices, setNotices] = useState(readNotices);
+  const [chatUnread, setChatUnread] = useState(0);
   const greetName = owner?.fullName || patient.fullName;
   const memberName = chipLabel(patient, owner, relations);
 
@@ -82,6 +86,24 @@ export default function Home() {
     }
   };
 
+  // Chuông: sự kiện realtime (bác sĩ gọi/nhắn) + số tin nhắn chưa đọc trên máy chủ
+  useEffect(() => subscribeNotices(() => setNotices(readNotices())), []);
+  const loadChatUnread = useCallback(() => {
+    apiService
+      .getConversations()
+      .then((list) => setChatUnread((list || []).filter((c) => c.patientId === patient.id).reduce((sum, c) => sum + (c.unreadPatient || 0), 0)))
+      .catch(() => {});
+  }, [patient.id]);
+  useEffect(() => {
+    loadChatUnread();
+    const sock = connectRealtimeSocket();
+    const onNotif = (n) => n?.type === 'CARE_CHAT' && loadChatUnread();
+    sock?.on('notification:new', onNotif);
+    return () => sock?.off('notification:new', onNotif);
+  }, [loadChatUnread]);
+  const myNotices = notices.filter((n) => !n.patientId || n.patientId === patient.id).slice(0, 15);
+  const unreadNotices = myNotices.filter((n) => !n.read).length;
+
   const tool = suggestTool(patient, bpState);
   const isRemote = upcoming && /\[Từ xa\]/.test(upcoming.notes || '');
   const apptDate = upcoming ? parseDateKey(upcoming.appointmentDate) : null;
@@ -94,6 +116,18 @@ export default function Home() {
       : bpState === 'high' && { key: 'bp', text: `Huyết áp ${latestBp.bloodPressure} mmHg vượt ngưỡng`, action: () => go('health') },
     nextTime && { key: 'med', text: `Còn liều thuốc ${nextTime} chưa uống`, action: null },
   ].filter(Boolean);
+  const bellCount = alerts.length + unreadNotices + (chatUnread > 0 && !myNotices.some((n) => n.kind === 'CHAT' && !n.read) ? 1 : 0);
+  const openBell = () => {
+    setShowBell(true);
+    markNoticesRead();
+  };
+  const noticeAction = (n) => {
+    if (n.kind === 'CHAT') return () => setShowChat(true);
+    if (n.kind === 'CALL_MISSED' || n.kind === 'CALL_INCOMING') return () => { unlockRingbackAudio(); go('video'); };
+    if (n.kind === 'RESULT') return () => go('records');
+    if (n.kind === 'APPOINTMENT' || n.kind === 'APPOINTMENT_CANCELLED') return () => go('booking');
+    return null;
+  };
 
   return (
     <div className="screen">
@@ -105,9 +139,9 @@ export default function Home() {
           <small>Xin chào</small>
           <b>{greetName}</b>
         </div>
-        <button type="button" className="icon-btn" onClick={() => setShowBell(true)} aria-label="Thông báo">
+        <button type="button" className="icon-btn" onClick={openBell} aria-label={bellCount ? `Thông báo (${bellCount} mới)` : 'Thông báo'}>
           <Bell size={19} />
-          {alerts.length > 0 && <span className="icon-btn__dot" />}
+          {bellCount > 0 && <span className="icon-btn__count">{bellCount > 9 ? '9+' : bellCount}</span>}
         </button>
         <ThemeToggle />
       </div>
@@ -263,27 +297,89 @@ export default function Home() {
       </div>
 
       {showAppt && upcoming && <AppointmentSheet appointment={upcoming} onClose={() => setShowAppt(false)} onChanged={reload} />}
-      {showChat && <SupportChatSheet patient={patient} hotline={hotline} onClose={() => setShowChat(false)} />}
+      {showChat && (
+        <SupportChatSheet
+          patient={patient}
+          hotline={hotline}
+          onClose={() => {
+            setShowChat(false);
+            loadChatUnread();
+          }}
+        />
+      )}
       {showBell && (
         <Sheet title="Thông báo" onClose={() => setShowBell(false)}>
-          {alerts.length ? (
-            alerts.map((a) => (
+          {chatUnread > 0 && (
+            <button
+              type="button"
+              className="list-row notice-row is-unread"
+              onClick={() => {
+                setShowBell(false);
+                setShowChat(true);
+              }}
+            >
+              <MessageSquare size={18} color="var(--teal)" />
+              <span className="list-row__main">
+                <b>{chatUnread} tin nhắn chưa đọc</b>
+                <small>Bác sĩ / điều dưỡng đã trả lời bạn</small>
+              </span>
+            </button>
+          )}
+          {alerts.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              className="list-row notice-row"
+              onClick={() => {
+                setShowBell(false);
+                a.action?.();
+              }}
+            >
+              <Bell size={18} color="var(--teal)" />
+              <span className="list-row__main">{a.text}</span>
+            </button>
+          ))}
+          {myNotices.map((n) => {
+            const act = noticeAction(n);
+            const Icon =
+              n.kind === 'CHAT' ? MessageSquare
+                : n.kind === 'CALL_MISSED' ? PhoneMissed
+                  : n.kind === 'RESULT' ? FileText
+                    : n.kind === 'APPOINTMENT_CANCELLED' ? CalendarX
+                      : n.kind?.startsWith('APPOINTMENT') ? CalendarDays
+                        : Video;
+            const alert = n.kind === 'CALL_MISSED' || n.kind === 'APPOINTMENT_CANCELLED';
+            return (
               <button
-                key={a.key}
+                key={n.id}
                 type="button"
-                className="list-row"
+                className={`list-row notice-row${alert ? ' is-alert' : ''}`}
                 onClick={() => {
                   setShowBell(false);
-                  a.action?.();
+                  act?.();
                 }}
               >
-                <Bell size={18} color="var(--teal)" />
-                <span className="list-row__main">{a.text}</span>
+                <Icon size={18} color={alert ? 'var(--red)' : 'var(--teal)'} />
+                <span className="list-row__main">
+                  <b>{n.title}</b>
+                  {n.body && <small>{n.body}</small>}
+                  <small className="notice-row__time">{relativeTime(n.at)}</small>
+                </span>
               </button>
-            ))
-          ) : (
-            <div className="empty">Không có thông báo mới.</div>
-          )}
+            );
+          })}
+          {!alerts.length && !myNotices.length && chatUnread === 0 && <div className="empty">Không có thông báo mới.</div>}
+          <button
+            type="button"
+            className="btn btn--outline btn--block"
+            style={{ marginTop: 6 }}
+            onClick={() => {
+              setShowBell(false);
+              go('notifications');
+            }}
+          >
+            Xem tất cả thông báo & lịch sử
+          </button>
         </Sheet>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { API_ORIGIN, getAuthToken } from '../services/api';
+import { API_ORIGIN, apiService, getAuthToken } from '../services/api';
 
 let socketInstance = null;
 let socketToken = null;
@@ -8,6 +8,26 @@ export const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
+
+let iceCache = null;
+
+/**
+ * Lấy STUN/TURN từ máy chủ (TURN cấu hình qua env backend). Thiếu TURN thì gọi qua 4G/NAT
+ * thường không có tiếng/hình nên luôn ưu tiên cấu hình máy chủ, lỗi mạng mới dùng STUN mặc định.
+ */
+export async function getIceServers() {
+  if (iceCache) return iceCache;
+  try {
+    const res = await apiService.getIceServers();
+    if (Array.isArray(res?.iceServers) && res.iceServers.length) {
+      iceCache = res.iceServers;
+      return iceCache;
+    }
+  } catch {
+    /* dùng STUN mặc định */
+  }
+  return ICE_SERVERS;
+}
 
 export function connectRealtimeSocket() {
   const token = getAuthToken();

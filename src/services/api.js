@@ -476,6 +476,8 @@ export const apiService = {
     apiFetch(`/realtime/telehealth/patient/${patientId}`),
   endTelehealthSession: async (id, body = {}) =>
     apiFetch(`/realtime/telehealth/sessions/${id}/end`, { method: 'PATCH', body: JSON.stringify(body) }),
+  getPatientActivity: async (patientId) => apiFetch(`/realtime/patients/${patientId}/activity`),
+  getIceServers: async () => apiFetch('/realtime/ice-servers'),
   rateConsultation: async (body) =>
     apiFetch('/realtime/ratings', { method: 'POST', body: JSON.stringify(body) }),
   registerPushToken: async (platform, token) =>

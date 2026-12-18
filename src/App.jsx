@@ -13,10 +13,15 @@ import Profile from './screens/Profile';
 import VideoVisit from './screens/VideoVisit';
 import Library from './screens/Library';
 import Screening from './screens/Screening';
+import Notifications from './screens/Notifications';
 import { apiService } from './services/api';
 import { findOwner, householdWasConfirmed, readRelations, syncHousehold } from './lib/household';
 import { readLocal, writeLocal } from './lib/localStore';
 import { initCapacitorMobile, registerAndroidBackHandler } from './mobile/capacitorInit';
+import IncomingCall from './components/IncomingCall';
+import { connectRealtimeSocket } from './lib/realtime';
+import { pushNotice } from './lib/notices';
+import { startIncomingTone, stopIncomingTone, unlockRingbackAudio } from './lib/callTone';
 
 const TOKEN_KEY = 'patient_jwt_token';
 const SELECTED_KEY = 'selected_patient';
@@ -24,7 +29,7 @@ const THEME_KEY = 'theme';
 const HOUSEHOLD_DONE_KEY = 'household-confirmed';
 
 const TABS = { home: Home, booking: Booking, health: Health, connect: Connect, prevention: Prevention };
-const SUB_SCREENS = { household: Household, records: Records, profile: Profile, video: VideoVisit, library: Library, screening: Screening };
+const SUB_SCREENS = { household: Household, records: Records, profile: Profile, video: VideoVisit, library: Library, screening: Screening, notifications: Notifications };
 
 function readSelected() {
   try {
@@ -56,6 +61,7 @@ export default function App() {
   const [theme, setTheme] = useState(initialTheme);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
+  const [incomingCall, setIncomingCall] = useState(null);
   const toastTimer = useRef(null);
 
   useEffect(() => {
@@ -147,6 +153,101 @@ export default function App() {
     });
   }, [back]);
 
+  // Sự kiện realtime toàn app: bác sĩ gọi đến, tin nhắn bác sĩ, cuộc gọi kết thúc → chuông thông báo
+  const realtimeRef = useRef({});
+  realtimeRef.current = { stack, patients, toast, selectPatient, go };
+  useEffect(() => {
+    if (!token) return undefined;
+    const sock = connectRealtimeSocket();
+    if (!sock) return undefined;
+    const unlock = () => unlockRingbackAudio();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+
+    const onIncoming = (call) => {
+      const r = realtimeRef.current;
+      // Đang ở màn gọi video rồi thì không đổ chuông chồng
+      if (r.stack.some((x) => x.name === 'video')) return;
+      setIncomingCall(call);
+      startIncomingTone();
+      pushNotice({
+        id: `call-${call.roomCode}`,
+        kind: 'CALL_INCOMING',
+        title: `${call.doctorName || 'Bác sĩ'} gọi video khám từ xa`,
+        body: call.patientName ? `Cho ${call.patientName}` : '',
+        patientId: call.patientId,
+        roomCode: call.roomCode,
+      });
+    };
+    const onEnded = (payload) => {
+      setIncomingCall((cur) => {
+        if (cur && (!payload?.roomCode || cur.roomCode === payload.roomCode)) {
+          stopIncomingTone();
+          pushNotice({
+            id: `call-${cur.roomCode}`,
+            kind: 'CALL_MISSED',
+            title: `Cuộc gọi nhỡ từ ${cur.doctorName || 'Bác sĩ'}`,
+            body: 'Bấm "Gọi video" ở Trang chủ để gọi lại.',
+            patientId: cur.patientId,
+          });
+          return null;
+        }
+        return cur;
+      });
+    };
+    const onNotif = (n) => {
+      const r = realtimeRef.current;
+      // Kết quả / lịch khám: thông báo quan trọng vào chuông + toast
+      if (n?.type === 'RESULT_READY' || String(n?.type || '').startsWith('APPOINTMENT_')) {
+        pushNotice({
+          kind: n.type === 'RESULT_READY' ? 'RESULT' : n.type === 'APPOINTMENT_CANCELLED' ? 'APPOINTMENT_CANCELLED' : 'APPOINTMENT',
+          title: n.title,
+          body: n.body,
+          patientId: n.patientId,
+        });
+        r.toast(`${n.title}: ${n.body || ''}`.slice(0, 100));
+        return;
+      }
+      if (n?.type !== 'CARE_CHAT') return;
+      pushNotice({
+        kind: 'CHAT',
+        title: n.title || 'Tin nhắn mới từ D-CARE',
+        body: n.body,
+        conversationId: n.conversationId,
+        patientId: n.patientId,
+      });
+      r.toast(`${n.senderName || 'Bác sĩ'}: ${n.body || ''}`.slice(0, 90));
+    };
+    sock.on('telehealth:incoming', onIncoming);
+    sock.on('telehealth:ended', onEnded);
+    sock.on('notification:new', onNotif);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      sock.off('telehealth:incoming', onIncoming);
+      sock.off('telehealth:ended', onEnded);
+      sock.off('notification:new', onNotif);
+      stopIncomingTone();
+    };
+  }, [token]);
+
+  const acceptIncoming = () => {
+    const call = incomingCall;
+    stopIncomingTone();
+    setIncomingCall(null);
+    if (!call) return;
+    unlockRingbackAudio();
+    const target = patients.find((p) => p.id === call.patientId);
+    if (target && target.id !== patient?.id) selectPatient(target);
+    go('video');
+  };
+
+  const declineIncoming = () => {
+    const call = incomingCall;
+    stopIncomingTone();
+    setIncomingCall(null);
+    // Báo bác sĩ: phiên kết thúc → máy bác sĩ thoát cuộc gọi, không chờ vô ích
+    if (call?.sessionId) apiService.endTelehealthSession(call.sessionId, { callSummary: 'Người bệnh từ chối cuộc gọi' }).catch(() => {});
+  };
+
   const owner = useMemo(() => findOwner(patients, relations), [patients, relations]);
 
   const ctx = {
@@ -212,6 +313,7 @@ export default function App() {
         {content}
         {pickerOpen && <MemberPickerSheet onClose={() => setPickerOpen(false)} />}
         <Toast message={toastMsg} />
+        <IncomingCall call={incomingCall} onAccept={acceptIncoming} onDecline={declineIncoming} />
       </div>
     </AppContext.Provider>
   );
