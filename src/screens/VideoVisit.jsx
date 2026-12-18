@@ -7,12 +7,13 @@ import { usePatientData } from '../lib/usePatientData';
 import { bpStatus, pulseStatus, spo2Status } from '../lib/health';
 import { dayMonth, hhmm, parseDateKey, shortDay } from '../lib/format';
 import { apiService } from '../services/api';
+import { connectRealtimeSocket, ICE_SERVERS } from '../lib/realtime';
 
 /**
- * Phòng khám từ xa khớp UI Design:
- * - PiP camera người bệnh (preview thật qua getUserMedia nếu thiết bị hỗ trợ, fallback Avatar)
- * - Panel "ĐANG CHIA SẺ MÀN HÌNH": kết quả XN mới nhất (hoặc chỉ số khám gần nhất)
- * - HA gửi trước buổi khám & Ảnh triệu chứng từ lịch hẹn thực tế
+ * Phòng khám từ xa khớp UI Design + WebRTC P2P thật 2 chiều qua Socket.IO signaling:
+ * - PiP camera người bệnh (preview & gửi track sang bác sĩ)
+ * - Khung chính hiển thị video trực tiếp của bác sĩ khi peer kết nối (fallback ảnh tĩnh phòng chờ)
+ * - Panel "ĐANG CHIA SẺ MÀN HÌNH": kết quả XN mới nhất / chỉ số khám gần nhất + HA + Ảnh triệu chứng
  */
 export default function VideoVisit() {
   const { patient, back, toast } = useApp();
@@ -23,15 +24,30 @@ export default function VideoVisit() {
   const [labItems, setLabItems] = useState([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [previewImgs, setPreviewImgs] = useState(false);
-  const videoRef = useRef(null);
+  const [session, setSession] = useState(null);
+  const [peerConnected, setPeerConnected] = useState(false);
+
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const pcRef = useRef(null);
 
   const remote = upcoming && /\[Từ xa\]/.test(upcoming.notes || '') ? upcoming : null;
   const latestVisit = visits.find((v) => v.bloodPressure || v.pulse || v.spo2) || visits[0];
   const latestBpVisit = visits.find((v) => v.bloodPressure);
   const doctorName = remote?.doctor?.fullName || careTeam.doctor?.fullName || 'Bác sĩ gia đình';
   const doctorAvatar = remote?.doctor?.avatarUrl || careTeam.doctor?.avatarUrl || '/illustrations/video-doctor.png';
-  const status = remote ? `Lịch ${shortDay(parseDateKey(remote.appointmentDate))} · ${hhmm(remote.startTime)}` : 'Phòng tư vấn từ xa';
-  const symptomImages = (upcoming?.symptomImages?.length ? upcoming.symptomImages : appointments?.find((a) => a.symptomImages?.length)?.symptomImages) || [];
+  const status = peerConnected
+    ? `Phòng ${session?.roomCode || ''} · Trực tiếp`
+    : remote
+      ? `Lịch ${shortDay(parseDateKey(remote.appointmentDate))} · ${hhmm(remote.startTime)}`
+      : session?.roomCode
+        ? `Phòng ${session.roomCode} · Chờ bác sĩ`
+        : 'Đang mở phòng...';
+  const symptomImages =
+    (upcoming?.symptomImages?.length
+      ? upcoming.symptomImages
+      : appointments?.find((a) => a.symptomImages?.length)?.symptomImages) || [];
 
   useEffect(() => {
     if (!latestVisit?.id) return;
@@ -49,27 +65,182 @@ export default function VideoVisit() {
     };
   }, [latestVisit?.id]);
 
-  // Camera preview PiP (chế độ thiết bị thật, tự dọn khi tắt/rời phòng)
+  // Mở phiên khám từ xa & khởi tạo WebRTC + Camera/Mic cục bộ
   useEffect(() => {
-    let stream;
+    if (!patient?.id) return undefined;
     let active = true;
-    if (!cam || !navigator.mediaDevices?.getUserMedia) return undefined;
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: 'user' }, audio: false })
-      .then((s) => {
-        if (!active) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
+    let socket;
+    let activeRoom = null;
+    let onConnect;
+    let onPeerJoined;
+    let onOffer;
+    let onAnswer;
+    let onIce;
+    let onPeerLeft;
+
+    const cleanupMedia = () => {
+      pcRef.current?.close();
+      pcRef.current = null;
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    };
+
+    const ensurePeer = (roomCode, sock) => {
+      if (pcRef.current) return pcRef.current;
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((track) => {
+          pc.addTrack(track, localStreamRef.current);
+        });
+      }
+      pc.onicecandidate = (e) => {
+        if (e.candidate) sock.emit('rtc:ice', { roomCode, candidate: e.candidate });
+      };
+      pc.ontrack = (e) => {
+        const [stream] = e.streams;
+        if (remoteVideoRef.current && stream) {
+          remoteVideoRef.current.srcObject = stream;
+          if (active) setPeerConnected(true);
         }
-        stream = s;
-        if (videoRef.current) videoRef.current.srcObject = s;
-      })
-      .catch(() => {});
+      };
+      pc.onconnectionstatechange = () => {
+        if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+          if (active) setPeerConnected(false);
+        }
+      };
+      pcRef.current = pc;
+      return pc;
+    };
+
+    const startCall = async () => {
+      try {
+        if (navigator.mediaDevices?.getUserMedia) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: 'user' },
+              audio: true,
+            });
+            if (!active) {
+              stream.getTracks().forEach((t) => t.stop());
+              return;
+            }
+            localStreamRef.current = stream;
+            if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+          } catch {
+            // Thiết bị không cấp quyền cam/mic vẫn vào phòng nhận hình bác sĩ
+          }
+        }
+
+        const sess = await apiService.getOrOpenTelehealthSession(patient.id);
+        if (!active) return;
+        setSession(sess);
+        activeRoom = sess.roomCode;
+
+        socket = connectRealtimeSocket();
+        if (!socket) return;
+
+        onConnect = () => {
+          if (!active) return;
+          socket.emit('rtc:join', { roomCode: sess.roomCode }, async (ack) => {
+            if (ack?.peersInRoom > 0) {
+              const pc = ensurePeer(sess.roomCode, socket);
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              socket.emit('rtc:offer', { roomCode: sess.roomCode, sdp: offer });
+            }
+          });
+        };
+
+        onPeerJoined = () => {
+          // Chỉ bên mới tham gia phòng (peersInRoom > 0) phát offer trước để tránh WebRTC glare
+          ensurePeer(sess.roomCode, socket);
+        };
+
+        onOffer = async ({ sdp }) => {
+          const pc = ensurePeer(sess.roomCode, socket);
+          if (pc.signalingState !== 'stable') return;
+          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('rtc:answer', { roomCode: sess.roomCode, sdp: answer });
+        };
+
+        onAnswer = async ({ sdp }) => {
+          if (pcRef.current && pcRef.current.signalingState === 'have-local-offer') {
+            await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+          }
+        };
+
+        onIce = async ({ candidate }) => {
+          if (pcRef.current && candidate) {
+            try {
+              await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch {
+              /* bỏ qua candidate lỗi định dạng */
+            }
+          }
+        };
+
+        onPeerLeft = () => {
+          if (active) setPeerConnected(false);
+          if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+          pcRef.current?.close();
+          pcRef.current = null;
+        };
+
+        if (socket.connected) onConnect();
+        socket.on('connect', onConnect);
+        socket.on('rtc:peer-joined', onPeerJoined);
+        socket.on('rtc:offer', onOffer);
+        socket.on('rtc:answer', onAnswer);
+        socket.on('rtc:ice', onIce);
+        socket.on('rtc:peer-left', onPeerLeft);
+      } catch {
+        /* giữ chế độ phòng chờ khi offline */
+      }
+    };
+
+    startCall();
+
     return () => {
       active = false;
-      stream?.getTracks().forEach((t) => t.stop());
+      if (socket) {
+        if (activeRoom) socket.emit('rtc:leave', { roomCode: activeRoom });
+        if (onConnect) socket.off('connect', onConnect);
+        if (onPeerJoined) socket.off('rtc:peer-joined', onPeerJoined);
+        if (onOffer) socket.off('rtc:offer', onOffer);
+        if (onAnswer) socket.off('rtc:answer', onAnswer);
+        if (onIce) socket.off('rtc:ice', onIce);
+        if (onPeerLeft) socket.off('rtc:peer-left', onPeerLeft);
+      }
+      cleanupMedia();
     };
-  }, [cam]);
+  }, [patient?.id]);
+
+  // Bật / tắt mic & cam trên track thật
+  useEffect(() => {
+    localStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = mic;
+    });
+    localStreamRef.current?.getVideoTracks().forEach((t) => {
+      t.enabled = cam;
+    });
+    if (session?.roomCode) {
+      connectRealtimeSocket()?.emit('rtc:media-state', {
+        roomCode: session.roomCode,
+        mic,
+        cam,
+      });
+    }
+  }, [mic, cam, session?.roomCode]);
+
+  const endAndLeave = async () => {
+    if (session?.id) {
+      await apiService.endTelehealthSession(session.id).catch(() => {});
+    }
+    back();
+  };
 
   const cells = labItems.length
     ? labItems.map((i) => ({
@@ -88,24 +259,40 @@ export default function VideoVisit() {
   return (
     <div className="video">
       <div className="video__stage">
-        <img src={doctorAvatar} alt="" draggable={false} referrerPolicy="no-referrer" />
+        <video
+          ref={remoteVideoRef}
+          className="video__remote"
+          autoPlay
+          playsInline
+          style={{ display: peerConnected ? 'block' : 'none' }}
+        />
+        {!peerConnected && (
+          <img src={doctorAvatar} alt="" draggable={false} referrerPolicy="no-referrer" />
+        )}
+
         <div className="video__top">
-          <button type="button" className="icon-btn" onClick={back} aria-label="Rời phòng">
+          <button type="button" className="icon-btn" onClick={endAndLeave} aria-label="Rời phòng">
             <ChevronLeft size={21} />
           </button>
           <div style={{ minWidth: 0 }}>
             <b>{doctorName}</b>
             <small>{status}</small>
           </div>
-          <span className={`video__status${remote ? '' : ' is-waiting'}`}>{remote ? 'Đang khám' : 'Phòng chờ'}</span>
+          <span className={`video__status${peerConnected || remote ? '' : ' is-waiting'}`}>
+            {peerConnected ? 'Đang kết nối' : remote ? 'Đang khám' : 'Phòng chờ'}
+          </span>
         </div>
 
         <div className="video__pip" aria-label="Camera của bạn">
-          {cam ? (
-            <video ref={videoRef} autoPlay playsInline muted poster={patient.avatarUrl || undefined} />
-          ) : (
-            <Avatar patient={patient} size={56} />
-          )}
+          <video
+            ref={localVideoRef}
+            autoPlay
+            playsInline
+            muted
+            poster={patient.avatarUrl || undefined}
+            style={{ display: cam ? 'block' : 'none' }}
+          />
+          {!cam && <Avatar patient={patient} size={56} />}
         </div>
       </div>
 
@@ -154,7 +341,11 @@ export default function VideoVisit() {
         </div>
 
         <p className="hint" style={{ textAlign: 'center', margin: 0 }}>
-          Kết nối video WebRTC sẽ tự động kích hoạt khi phòng khám trực tuyến mở phiên. Điều phối viên luôn sẵn sàng hỗ trợ qua tin nhắn.
+          {peerConnected
+            ? 'Âm thanh & hình ảnh WebRTC đang truyền trực tiếp giữa bạn và bác sĩ.'
+            : session?.roomCode
+              ? `Mã phòng WebRTC ${session.roomCode} đã sẵn sàng — bác sĩ sẽ tham gia ngay khi tiếp nhận.`
+              : 'Đang kết nối máy chủ khám từ xa...'}
         </p>
 
         <div className="video__controls">
@@ -170,7 +361,7 @@ export default function VideoVisit() {
           <button type="button" className="round-btn" onClick={() => setChatOpen(true)} aria-label="Nhắn tin">
             <MessageSquare size={21} />
           </button>
-          <button type="button" className="round-btn round-btn--end" onClick={back} aria-label="Rời phòng">
+          <button type="button" className="round-btn round-btn--end" onClick={endAndLeave} aria-label="Rời phòng">
             <PhoneOff size={21} />
           </button>
         </div>

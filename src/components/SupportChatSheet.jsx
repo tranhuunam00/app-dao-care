@@ -1,38 +1,130 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Send } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Sheet } from './ui';
-import { isPlaceholderPhone } from '../lib/format';
 import { apiService } from '../services/api';
+import { connectRealtimeSocket } from '../lib/realtime';
+import { hhmm } from '../lib/format';
 
-/** Khung gửi tin nhắn / yêu cầu hỗ trợ nhanh cho điều dưỡng điều phối (lưu ticket D-CARE). */
-export default function SupportChatSheet({ patient, hotline, defaultTopic = 'OTHER', title = 'Nhắn điều phối viên', onClose }) {
+/**
+ * Khung Chat trực tiếp với điều dưỡng / bác sĩ qua WebSocket realtime + lưu DB (`care_conversations`).
+ */
+export default function SupportChatSheet({
+  patient,
+  hotline,
+  title = 'Chat với điều phối viên',
+  onClose,
+}) {
   const { toast } = useApp();
-  const initialPhone = patient?.phone && !isPlaceholderPhone(patient.phone) ? patient.phone : '';
-  const [phone, setPhone] = useState(initialPhone);
+  const [conversation, setConversation] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [online, setOnline] = useState(false);
   const [content, setContent] = useState('');
   const [sending, setSending] = useState(false);
-  const [receipt, setReceipt] = useState(null);
   const [error, setError] = useState('');
+  const endRef = useRef(null);
+
+  useEffect(() => {
+    if (!patient?.id) {
+      setLoading(false);
+      return;
+    }
+    let mounted = true;
+    let socket;
+    let onConnect;
+    let onDisconnect;
+    let onChatMessage;
+    const init = async () => {
+      try {
+        const conv = await apiService.openConversation({
+          patientId: patient.id,
+          householdId: patient.householdId || undefined,
+          branchId: patient.branchId || undefined,
+          title: `Chăm sóc · ${patient.fullName || 'Hội viên'}`,
+        });
+        if (!mounted) return;
+        setConversation(conv);
+        const history = await apiService.getConversationMessages(conv.id);
+        if (!mounted) return;
+        setMessages(Array.isArray(history) ? history : []);
+        apiService.markConversationRead(conv.id).catch(() => {});
+
+        socket = connectRealtimeSocket();
+        if (socket) {
+          onConnect = () => {
+            if (!mounted) return;
+            setOnline(true);
+            socket.emit('chat:join', { conversationId: conv.id });
+          };
+          onDisconnect = () => {
+            if (mounted) setOnline(false);
+          };
+          onChatMessage = (payload) => {
+            const msg = payload?.message || payload;
+            if (!mounted || !msg || msg.conversationId !== conv.id) return;
+            setMessages((prev) => (prev.some((x) => x.id === msg.id) ? prev : [...prev, msg]));
+            if (msg.senderRole !== 'PATIENT') {
+              apiService.markConversationRead(conv.id).catch(() => {});
+            }
+          };
+          if (socket.connected) onConnect();
+          socket.on('connect', onConnect);
+          socket.on('disconnect', onDisconnect);
+          socket.on('chat:message', onChatMessage);
+        }
+      } catch (err) {
+        if (mounted) setError(err.message || 'Không kết nối được phòng chat.');
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+    init();
+
+    return () => {
+      mounted = false;
+      if (socket) {
+        if (onConnect) socket.off('connect', onConnect);
+        if (onDisconnect) socket.off('disconnect', onDisconnect);
+        if (onChatMessage) socket.off('chat:message', onChatMessage);
+      }
+    };
+  }, [patient?.id, patient?.fullName, patient?.householdId, patient?.branchId]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
 
   const send = async (e) => {
     e.preventDefault();
-    const digits = phone.replace(/\D/g, '');
-    if (!/^0\d{9}$/.test(digits)) return setError('Vui lòng nhập số điện thoại 10 số để điều dưỡng liên hệ lại.');
-    if (!content.trim()) return setError('Vui lòng nhập nội dung cần trao đổi.');
+    const text = content.trim();
+    if (!text || !conversation?.id) return;
     setSending(true);
     setError('');
     try {
-      const res = await apiService.createSupportRequest({
-        fullName: patient?.fullName || 'Thành viên D-CARE',
-        phone: digits,
-        topic: defaultTopic,
-        content: content.trim(),
-      });
-      setReceipt(res);
-      toast?.('Đã gửi tin nhắn tới điều phối viên.');
+      const socket = connectRealtimeSocket();
+      if (socket?.connected) {
+        await new Promise((resolve, reject) => {
+          socket.emit('chat:send', { conversationId: conversation.id, content: text }, (ack) => {
+            if (ack?.id) {
+              setMessages((prev) => (prev.some((x) => x.id === ack.id) ? prev : [...prev, ack]));
+              resolve(ack);
+            } else {
+              reject(new Error('WS fallback'));
+            }
+          });
+        }).catch(async () => {
+          const msg = await apiService.sendConversationMessage(conversation.id, { content: text });
+          setMessages((prev) => (prev.some((x) => x.id === msg.id) ? prev : [...prev, msg]));
+        });
+      } else {
+        const msg = await apiService.sendConversationMessage(conversation.id, { content: text });
+        setMessages((prev) => (prev.some((x) => x.id === msg.id) ? prev : [...prev, msg]));
+      }
+      setContent('');
     } catch (err) {
       setError(err.message || 'Không gửi được tin nhắn.');
+      toast?.('Gửi tin nhắn thất bại.');
     } finally {
       setSending(false);
     }
@@ -40,42 +132,56 @@ export default function SupportChatSheet({ patient, hotline, defaultTopic = 'OTH
 
   return (
     <Sheet title={title} onClose={onClose}>
-      {receipt ? (
-        <div className="ticket">
-          <div className="ticket__code">{receipt.code}</div>
-          <p className="hint">Điều dưỡng điều phối đã nhận tin nhắn và sẽ phản hồi qua số {phone} trong vài phút (giờ làm việc).</p>
-          <button type="button" className="btn btn--primary btn--block" onClick={onClose}>
-            Đóng
-          </button>
-        </div>
-      ) : (
-        <form className="auth-card" onSubmit={send} noValidate>
-          <p className="hint">
-            Tin nhắn gửi trực tiếp tới điều dưỡng điều phối phụ trách hồ sơ <b>{patient?.fullName}</b>.
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <span className="hint" style={{ fontSize: 12.5 }}>
+          Hồ sơ: <b>{patient?.fullName}</b>
+        </span>
+        <span className={`pill pill--${online ? 'green' : 'amber'}`} style={{ fontSize: 11.5 }}>
+          {online ? '● Trực tuyến' : '○ Đồng bộ'}
+        </span>
+      </div>
+
+      <div className="chat-thread">
+        {loading ? (
+          <p className="hint" style={{ textAlign: 'center', margin: '18px 0' }}>Đang tải hội thoại...</p>
+        ) : messages.length === 0 ? (
+          <p className="hint" style={{ textAlign: 'center', margin: '18px 0' }}>
+            Gửi tin nhắn bên dưới để trao đổi trực tiếp với bác sĩ gia đình và điều dưỡng điều phối.
           </p>
-          <label className="field">
-            <span className="field__label">Số điện thoại nhận phản hồi *</span>
-            <input className="input" type="tel" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="09xxxxxxxx" />
-          </label>
-          <label className="field">
-            <span className="field__label">Nội dung trao đổi *</span>
-            <textarea
-              className="textarea"
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Ví dụ: Huyết áp sáng nay 155/95, nhờ điều dưỡng kiểm tra giúp..."
-            />
-          </label>
-          {error && <div className="alert alert--error">{error}</div>}
-          <button type="submit" className="btn btn--primary btn--block" disabled={sending}>
-            <Send size={16} /> {sending ? 'Đang gửi...' : 'Gửi tới điều phối viên'}
-          </button>
-          {hotline && (
-            <a className="btn btn--outline btn--block" href={`tel:${String(hotline).replace(/\s/g, '')}`}>
-              <Phone size={16} /> Gọi trực tiếp {hotline}
-            </a>
-          )}
-        </form>
+        ) : (
+          messages.map((m) => {
+            const mine = m.senderRole === 'PATIENT';
+            return (
+              <div key={m.id} className={`chat-bubble${mine ? ' is-mine' : ''}`}>
+                {!mine && <small className="chat-bubble__sender">{m.senderName}</small>}
+                <div>{m.content}</div>
+                <small className="chat-bubble__time">{m.createdAt ? hhmm(new Date(m.createdAt)) : ''}</small>
+              </div>
+            );
+          })
+        )}
+        <div ref={endRef} />
+      </div>
+
+      {error && <div className="alert alert--error" style={{ marginTop: 8 }}>{error}</div>}
+
+      <form onSubmit={send} style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <input
+          className="input"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder={conversation?.id ? 'Nhập tin nhắn gửi điều phối viên...' : 'Đang kết nối điều phối viên...'}
+          maxLength={2000}
+        />
+        <button type="submit" className="btn btn--primary" disabled={sending || !conversation?.id || !content.trim()} aria-label="Gửi">
+          <Send size={17} />
+        </button>
+      </form>
+
+      {hotline && (
+        <a className="btn btn--outline btn--block" style={{ marginTop: 8 }} href={`tel:${String(hotline).replace(/\s/g, '')}`}>
+          <Phone size={16} /> Gọi hotline {hotline}
+        </a>
       )}
     </Sheet>
   );

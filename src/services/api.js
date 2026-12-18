@@ -53,9 +53,11 @@ async function assertPatientAccount(accessToken) {
 }
 
 // Get auth token directly from localStorage
-function getAuthToken() {
+export function getAuthToken() {
   return localStorage.getItem(PATIENT_TOKEN_KEY);
 }
+
+export const API_ORIGIN = BASE_URL.replace(/\/api\/v1\/?$/, '');
 
 function persistAuthSession(data) {
   if (data?.accessToken) {
@@ -460,4 +462,20 @@ export const apiService = {
   getIntakes: async (patientId, from, to) => apiFetch(`/care/patients/${patientId}/intakes?from=${from}&to=${to}`),
   toggleIntake: async (patientId, body) =>
     apiFetch(`/care/patients/${patientId}/intakes`, { method: 'POST', body: JSON.stringify(body) }),
+
+  // Realtime Chat, WebRTC Telehealth & Push
+  getConversations: async () => apiFetch('/realtime/conversations'),
+  openConversation: async (body) =>
+    apiFetch('/realtime/conversations', { method: 'POST', body: JSON.stringify(body) }),
+  getConversationMessages: async (id) => apiFetch(`/realtime/conversations/${id}/messages`),
+  sendConversationMessage: async (id, body) =>
+    apiFetch(`/realtime/conversations/${id}/messages`, { method: 'POST', body: JSON.stringify(body) }),
+  markConversationRead: async (id) =>
+    apiFetch(`/realtime/conversations/${id}/read`, { method: 'POST' }),
+  getOrOpenTelehealthSession: async (patientId) =>
+    apiFetch(`/realtime/telehealth/patient/${patientId}`),
+  endTelehealthSession: async (id, body = {}) =>
+    apiFetch(`/realtime/telehealth/sessions/${id}/end`, { method: 'PATCH', body: JSON.stringify(body) }),
+  registerPushToken: async (platform, token) =>
+    apiFetch('/realtime/push-tokens', { method: 'POST', body: JSON.stringify({ platform, token }) }),
 };
