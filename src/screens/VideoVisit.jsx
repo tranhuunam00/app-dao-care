@@ -646,6 +646,7 @@ export default function VideoVisit() {
         <SupportChatSheet
           patient={patient}
           hotline={careTeam.branch?.hotline}
+          careTeam={careTeam}
           title="Nhắn tin trong buổi khám"
           onClose={() => setChatOpen(false)}
         />

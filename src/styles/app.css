@@ -624,3 +624,14 @@ img { display: block; max-width: 100%; }
 .activity-list { display: flex; flex-direction: column; margin-top: 12px; }
 .chips .pill-chip { flex: none; white-space: nowrap; }
 .video__unmute--info { background: rgba(12, 48, 96, 0.88); white-space: normal; text-align: center; width: calc(100% - 32px); max-width: 420px; font-weight: 600; font-size: 13.5px; }
+
+/* Chọn người nhận tin trong chat */
+.chat-targets { flex: none; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; padding-bottom: 2px; }
+.chat-targets::-webkit-scrollbar { display: none; }
+.chat-target { position: relative; flex: none; flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: 48px; max-width: 220px; padding: 6px 12px 6px 6px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); text-align: left; color: var(--text); }
+.chat-target.is-active { border-color: var(--teal); background: var(--mint-soft); }
+.chat-target__text { display: flex; flex-direction: column; min-width: 0; }
+.chat-target__text b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-target__text small { font-size: 11.5px; color: var(--muted, #64748b); }
+.chat-target__badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5483b; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.person--btn { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 12px; }

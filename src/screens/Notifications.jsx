@@ -37,6 +37,7 @@ export default function Notifications() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatConvId, setChatConvId] = useState(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -67,7 +68,10 @@ export default function Notifications() {
   const shown = useMemo(() => (filter === 'ALL' ? items : items.filter((i) => i.kind === filter)), [items, filter]);
 
   const open = (item) => {
-    if (item.kind === 'CHAT') return setChatOpen(true);
+    if (item.kind === 'CHAT') {
+      setChatConvId(item.ref?.conversationId || null);
+      return setChatOpen(true);
+    }
     if (item.kind === 'RESULT') return go('records');
     if (item.kind === 'APPOINTMENT') return go('booking');
     if (item.kind === 'CALL' && item.status === 'MISSED') return go('video');
@@ -136,6 +140,8 @@ export default function Notifications() {
         <SupportChatSheet
           patient={patient}
           hotline={careTeam.branch?.hotline}
+          careTeam={careTeam}
+          initialConversationId={chatConvId}
           onClose={() => {
             setChatOpen(false);
             load();

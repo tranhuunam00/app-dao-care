@@ -1,10 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Send } from 'lucide-react';
 import { useApp } from '../AppContext';
-import { Sheet } from './ui';
+import { Avatar, Sheet } from './ui';
 import { apiService } from '../services/api';
 import { connectRealtimeSocket } from '../lib/realtime';
 import { hhmm } from '../lib/format';
+
+/** Người nhận tin: bác sĩ gia đình, điều dưỡng, hoặc điều phối chung (mọi nhân viên trực) */
+function buildTargets(careTeam) {
+  const list = [];
+  if (careTeam?.doctor?.id) {
+    list.push({ key: careTeam.doctor.id, staffId: careTeam.doctor.id, name: careTeam.doctor.fullName, role: 'Bác sĩ gia đình', avatar: careTeam.doctor.avatarUrl });
+  }
+  if (careTeam?.nurse?.id && careTeam.nurse.id !== careTeam?.doctor?.id) {
+    list.push({ key: careTeam.nurse.id, staffId: careTeam.nurse.id, name: careTeam.nurse.fullName, role: 'Điều dưỡng điều phối', avatar: careTeam.nurse.avatarUrl });
+  }
+  list.push({ key: 'shared', staffId: null, name: 'Điều phối D-CARE', role: 'Nhân viên trực' });
+  return list;
+}
 
 /**
  * Khung Chat trực tiếp với điều dưỡng / bác sĩ qua WebSocket realtime + lưu DB (`care_conversations`).
@@ -12,9 +25,19 @@ import { hhmm } from '../lib/format';
 export default function SupportChatSheet({
   patient,
   hotline,
-  title = 'Chat với điều phối viên',
+  careTeam,
+  initialStaffId,
+  initialConversationId,
+  title,
   onClose,
 }) {
+  const targets = buildTargets(careTeam);
+  const [targetKey, setTargetKey] = useState(() => {
+    if (initialStaffId && targets.some((t) => t.staffId === initialStaffId)) return initialStaffId;
+    return targets[0].key;
+  });
+  const target = targets.find((t) => t.key === targetKey) || targets[0];
+  const [unreadBy, setUnreadBy] = useState({});
   const { toast } = useApp();
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -37,14 +60,17 @@ export default function SupportChatSheet({
     let onChatMessage;
     const init = async () => {
       try {
+        setLoading(true);
+        setMessages([]);
         const conv = await apiService.openConversation({
           patientId: patient.id,
           householdId: patient.householdId || undefined,
           branchId: patient.branchId || undefined,
-          title: `Chăm sóc · ${patient.fullName || 'Hội viên'}`,
+          assignedStaffId: target.staffId || undefined,
         });
         if (!mounted) return;
         setConversation(conv);
+        setUnreadBy((u) => ({ ...u, [target.key]: 0 }));
         const history = await apiService.getConversationMessages(conv.id);
         if (!mounted) return;
         setMessages(Array.isArray(history) ? history : []);
@@ -89,7 +115,37 @@ export default function SupportChatSheet({
         if (onChatMessage) socket.off('chat:message', onChatMessage);
       }
     };
-  }, [patient?.id, patient?.fullName, patient?.householdId, patient?.branchId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patient?.id, patient?.householdId, patient?.branchId, target.key]);
+
+  // Mở từ thông báo một hội thoại cụ thể → chọn đúng người nhận
+  useEffect(() => {
+    if (!initialConversationId) return;
+    apiService
+      .getConversations()
+      .then((list) => {
+        const c = (list || []).find((x) => x.id === initialConversationId);
+        if (c) setTargetKey(c.assignedStaffId || 'shared');
+      })
+      .catch(() => {});
+  }, [initialConversationId]);
+
+  // Số tin chưa đọc theo từng người nhận
+  useEffect(() => {
+    apiService
+      .getConversations()
+      .then((list) => {
+        const map = {};
+        (list || [])
+          .filter((c) => c.patientId === patient?.id)
+          .forEach((c) => {
+            const k = c.assignedStaffId || 'shared';
+            map[k] = (map[k] || 0) + (c.unreadPatient || 0);
+          });
+        setUnreadBy(map);
+      })
+      .catch(() => {});
+  }, [patient?.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -131,7 +187,28 @@ export default function SupportChatSheet({
   };
 
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title || `Chat với ${target.role === 'Nhân viên trực' ? 'điều phối viên' : target.name}`} onClose={onClose}>
+      {targets.length > 1 && (
+        <div className="chat-targets" role="tablist" aria-label="Chọn người nhận tin">
+          {targets.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={t.key === target.key}
+              className={`chat-target${t.key === target.key ? ' is-active' : ''}`}
+              onClick={() => setTargetKey(t.key)}
+            >
+              <Avatar src={t.avatar} name={t.name} size={34} />
+              <span className="chat-target__text">
+                <b>{t.name}</b>
+                <small>{t.role}</small>
+              </span>
+              {unreadBy[t.key] > 0 && t.key !== target.key && <span className="chat-target__badge">{unreadBy[t.key]}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <span className="hint" style={{ fontSize: 12.5 }}>
           Hồ sơ: <b>{patient?.fullName}</b>
@@ -146,7 +223,9 @@ export default function SupportChatSheet({
           <p className="hint" style={{ textAlign: 'center', margin: '18px 0' }}>Đang tải hội thoại...</p>
         ) : messages.length === 0 ? (
           <p className="hint" style={{ textAlign: 'center', margin: '18px 0' }}>
-            Gửi tin nhắn bên dưới để trao đổi trực tiếp với bác sĩ gia đình và điều dưỡng điều phối.
+            {target.staffId
+              ? `Tin nhắn chỉ gửi tới ${target.name}. Trường hợp khẩn cấp hãy gọi hotline.`
+              : 'Tin nhắn gửi tới nhân viên điều phối đang trực của D-CARE.'}
           </p>
         ) : (
           messages.map((m) => {
@@ -170,7 +249,7 @@ export default function SupportChatSheet({
           className="input"
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder={conversation?.id ? 'Nhập tin nhắn gửi điều phối viên...' : 'Đang kết nối điều phối viên...'}
+          placeholder={conversation?.id ? `Nhắn cho ${target.name}...` : 'Đang kết nối...'}
           maxLength={2000}
         />
         <button type="submit" className="btn btn--primary" disabled={sending || !conversation?.id || !content.trim()} aria-label="Gửi">

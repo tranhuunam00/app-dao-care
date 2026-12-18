@@ -45,6 +45,12 @@ export default function Home() {
   const [showAppt, setShowAppt] = useState(false);
   const [showBell, setShowBell] = useState(false);
   const [showChat, setShowChat] = useState(false);
+  const [chatConvId, setChatConvId] = useState(null);
+  const [chatStaffId, setChatStaffId] = useState(null);
+  const chatWith = (staffId) => {
+    setChatStaffId(staffId || null);
+    setShowChat(true);
+  };
   const [notices, setNotices] = useState(readNotices);
   const [chatUnread, setChatUnread] = useState(0);
   const greetName = owner?.fullName || patient.fullName;
@@ -122,7 +128,10 @@ export default function Home() {
     markNoticesRead();
   };
   const noticeAction = (n) => {
-    if (n.kind === 'CHAT') return () => setShowChat(true);
+    if (n.kind === 'CHAT') return () => {
+      setChatConvId(n.conversationId || null);
+      setShowChat(true);
+    };
     if (n.kind === 'CALL_MISSED' || n.kind === 'CALL_INCOMING') return () => { unlockRingbackAudio(); go('video'); };
     if (n.kind === 'RESULT') return () => go('records');
     if (n.kind === 'APPOINTMENT' || n.kind === 'APPOINTMENT_CANCELLED') return () => go('booking');
@@ -173,22 +182,22 @@ export default function Home() {
         {careTeam.doctor || careTeam.nurse ? (
           <div className="care-team__people">
             {careTeam.doctor && (
-              <div className="person">
+              <button type="button" className="person person--btn" onClick={() => chatWith(careTeam.doctor.id)} aria-label={`Nhắn tin cho ${careTeam.doctor.fullName}`}>
                 <Avatar src={careTeam.doctor.avatarUrl || '/illustrations/doctor-female.png'} name={careTeam.doctor.fullName} size={38} />
                 <div style={{ minWidth: 0 }}>
                   <b>{careTeam.doctor.fullName}</b>
-                  <small>Bác sĩ GĐ</small>
+                  <small>Bác sĩ GĐ · Nhắn tin</small>
                 </div>
-              </div>
+              </button>
             )}
             {careTeam.nurse && (
-              <div className="person">
+              <button type="button" className="person person--btn" onClick={() => chatWith(careTeam.nurse.id)} aria-label={`Nhắn tin cho ${careTeam.nurse.fullName}`}>
                 <Avatar src={careTeam.nurse.avatarUrl || '/illustrations/nurse-female.png'} name={careTeam.nurse.fullName} size={38} />
                 <div style={{ minWidth: 0 }}>
                   <b>{careTeam.nurse.fullName}</b>
-                  <small>Điều phối</small>
+                  <small>Điều phối · Nhắn tin</small>
                 </div>
-              </div>
+              </button>
             )}
           </div>
         ) : (
@@ -301,8 +310,13 @@ export default function Home() {
         <SupportChatSheet
           patient={patient}
           hotline={hotline}
+          careTeam={careTeam}
+          initialConversationId={chatConvId}
+          initialStaffId={chatStaffId}
           onClose={() => {
             setShowChat(false);
+            setChatConvId(null);
+            setChatStaffId(null);
             loadChatUnread();
           }}
         />
