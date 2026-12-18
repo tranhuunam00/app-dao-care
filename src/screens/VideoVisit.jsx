@@ -59,7 +59,7 @@ export default function VideoVisit() {
         const doneLabs = (o?.items || []).filter((i) => i.status !== 'CANCELLED' && i.resultNotes);
         setLabItems(doneLabs.slice(0, 3));
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -101,6 +101,7 @@ export default function VideoVisit() {
         const [stream] = e.streams;
         if (remoteVideoRef.current && stream) {
           remoteVideoRef.current.srcObject = stream;
+          remoteVideoRef.current.play?.().catch(() => {});
           if (active) setPeerConnected(true);
         }
       };
@@ -116,19 +117,23 @@ export default function VideoVisit() {
     const startCall = async () => {
       try {
         if (navigator.mediaDevices?.getUserMedia) {
+          let stream = null;
           try {
-            const stream = await navigator.mediaDevices.getUserMedia({
+            stream = await navigator.mediaDevices.getUserMedia({
               video: { facingMode: 'user' },
               audio: true,
             });
+          } catch {
+            // Fallback chỉ bật micro nếu thiết bị từ chối/thiếu camera
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
+          }
+          if (stream) {
             if (!active) {
               stream.getTracks().forEach((t) => t.stop());
               return;
             }
             localStreamRef.current = stream;
             if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-          } catch {
-            // Thiết bị không cấp quyền cam/mic vẫn vào phòng nhận hình bác sĩ
           }
         }
 
@@ -237,23 +242,23 @@ export default function VideoVisit() {
 
   const endAndLeave = async () => {
     if (session?.id) {
-      await apiService.endTelehealthSession(session.id).catch(() => {});
+      await apiService.endTelehealthSession(session.id).catch(() => { });
     }
     back();
   };
 
   const cells = labItems.length
     ? labItems.map((i) => ({
-        label: i.service?.name || i.serviceName || 'Xét nghiệm',
-        value: String(i.resultNotes).slice(0, 18),
-        high: /cao|tăng|dương tính|vượt/i.test(String(i.resultNotes)),
-      }))
+      label: i.service?.name || i.serviceName || 'Xét nghiệm',
+      value: String(i.resultNotes).slice(0, 18),
+      high: /cao|tăng|dương tính|vượt/i.test(String(i.resultNotes)),
+    }))
     : latestVisit
       ? [
-          { label: 'Huyết áp', value: latestVisit.bloodPressure || '--', high: bpStatus(latestVisit.bloodPressure, patient.dob) === 'high' },
-          { label: 'Nhịp tim', value: latestVisit.pulse || '--', high: pulseStatus(latestVisit.pulse, patient.dob) === 'high' },
-          { label: 'SpO2', value: latestVisit.spo2 ? `${latestVisit.spo2}%` : '--', high: spo2Status(latestVisit.spo2) === 'high' },
-        ]
+        { label: 'Huyết áp', value: latestVisit.bloodPressure || '--', high: bpStatus(latestVisit.bloodPressure, patient.dob) === 'high' },
+        { label: 'Nhịp tim', value: latestVisit.pulse || '--', high: pulseStatus(latestVisit.pulse, patient.dob) === 'high' },
+        { label: 'SpO2', value: latestVisit.spo2 ? `${latestVisit.spo2}%` : '--', high: spo2Status(latestVisit.spo2) === 'high' },
+      ]
       : [];
 
   return (
@@ -324,7 +329,7 @@ export default function VideoVisit() {
 
         <div className="video__meta-duo">
           <div className="card" style={{ padding: 12 }}>
-            <small className="hint">HA gửi trước buổi khám</small>
+            <small className="hint" style={{ display: 'block' }}>HA gửi trước buổi khám</small>
             <b style={{ fontSize: 18, color: bpStatus(latestBpVisit?.bloodPressure, patient.dob) === 'high' ? 'var(--red)' : 'var(--text)' }}>
               {latestBpVisit?.bloodPressure || '--/--'}
             </b>
@@ -335,7 +340,7 @@ export default function VideoVisit() {
             style={{ padding: 12, textAlign: 'left' }}
             onClick={() => (symptomImages.length ? setPreviewImgs(true) : toast('Chưa có ảnh triệu chứng gửi trước buổi khám.'))}
           >
-            <small className="hint">Ảnh triệu chứng</small>
+            <small className="hint" style={{ display: 'block' }}>Ảnh triệu chứng</small>
             <b style={{ fontSize: 18 }}>{symptomImages.length ? `${symptomImages.length} ảnh` : '0 ảnh'}</b>
           </button>
         </div>
