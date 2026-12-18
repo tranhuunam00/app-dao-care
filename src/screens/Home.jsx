@@ -11,6 +11,7 @@ import { mergeReadings, useHomeVitals } from '../lib/care';
 import { bpStatus, parseBp, slotOf, todayDoses } from '../lib/health';
 import { apiService } from '../services/api';
 import { ageInYears } from '../utils/vitals';
+import { unlockRingbackAudio } from '../lib/callTone';
 import { TOOLS } from '../data/screeningTools';
 
 /** Đường xu hướng nhỏ cho huyết áp tâm thu. */
@@ -160,7 +161,7 @@ export default function Home() {
           <p style={{ color: 'var(--navy-muted)', fontSize: 14 }}>Bác sĩ gia đình sẽ được gắn sau lượt khám đầu tiên.</p>
         )}
         <div className="care-team__actions">
-          <button type="button" className="care-btn care-btn--video" onClick={() => go('video')}>
+          <button type="button" className="care-btn care-btn--video" onClick={() => { unlockRingbackAudio(); go('video'); }}>
             <Video size={18} /> Video
           </button>
           <button type="button" className="care-btn" onClick={() => setShowChat(true)}>

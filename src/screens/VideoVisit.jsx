@@ -8,6 +8,7 @@ import { bpStatus, pulseStatus, spo2Status } from '../lib/health';
 import { dayMonth, formatCallTimer, hhmm, parseDateKey, shortDay } from '../lib/format';
 import { apiService } from '../services/api';
 import { connectRealtimeSocket, ICE_SERVERS } from '../lib/realtime';
+import { startRingbackTone, stopRingbackTone, unlockRingbackAudio } from '../lib/callTone';
 
 const RATING_TAGS = ['Bác sĩ tận tâm', 'Âm thanh/hình nét', 'Giải thích dễ hiểu', 'Đúng giờ hẹn'];
 
@@ -28,6 +29,8 @@ export default function VideoVisit() {
   const [previewImgs, setPreviewImgs] = useState(false);
   const [session, setSession] = useState(null);
   const [peerConnected, setPeerConnected] = useState(false);
+  const [mediaError, setMediaError] = useState('');
+  const [hasCamera, setHasCamera] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ratingOpen, setRatingOpen] = useState(false);
   const [ratingStars, setRatingStars] = useState(5);
@@ -123,30 +126,65 @@ export default function VideoVisit() {
       return pc;
     };
 
-    const startCall = async () => {
+    const acquireMedia = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (active) {
+          setMediaError('Thiết bị/trình duyệt chưa hỗ trợ Camera & Micro tại địa chỉ này (cần HTTPS hoặc bản App mới).');
+        }
+        return null;
+      }
+      let stream = null;
       try {
-        if (navigator.mediaDevices?.getUserMedia) {
-          let stream = null;
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: 'user' },
-              audio: true,
-            });
-          } catch {
-            // Fallback chỉ bật micro nếu thiết bị từ chối/thiếu camera
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: true,
+        });
+        if (active) {
+          setHasCamera(stream.getVideoTracks().length > 0);
+          setMediaError('');
+        }
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          if (active) {
+            setHasCamera(false);
+            setMediaError('Chưa bật được Camera — đang gọi bằng Micro (kiểm tra quyền Camera trên điện thoại).');
           }
-          if (stream) {
-            if (!active) {
-              stream.getTracks().forEach((t) => t.stop());
-              return;
-            }
-            localStreamRef.current = stream;
-            if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        } catch {
+          if (active) {
+            setHasCamera(false);
+            setMediaError('Không có quyền Camera & Micro. Vui lòng cấp quyền cho ứng dụng rồi bấm "Thử bật lại Camera".');
           }
         }
+      }
+      if (stream) {
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return null;
+        }
+        localStreamRef.current = stream;
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+          localVideoRef.current.play?.().catch(() => {});
+        }
+        if (pcRef.current) {
+          const senders = pcRef.current.getSenders();
+          stream.getTracks().forEach((track) => {
+            if (!senders.some((s) => s.track?.kind === track.kind)) {
+              pcRef.current.addTrack(track, stream);
+            }
+          });
+        }
+      }
+      return stream;
+    };
 
-        const sess = await apiService.getOrOpenTelehealthSession(patient.id);
+    const startCall = async () => {
+      try {
+        // Mở phòng & báo bác sĩ NGAY (không để lỗi quyền camera làm kẹt không gọi được bác sĩ)
+        const sessPromise = apiService.getOrOpenTelehealthSession(patient.id);
+        await acquireMedia();
+        const sess = await sessPromise;
         if (!active) return;
         setSession(sess);
         activeRoom = sess.roomCode;
@@ -219,6 +257,7 @@ export default function VideoVisit() {
 
     return () => {
       active = false;
+      stopRingbackTone();
       if (socket) {
         if (activeRoom) socket.emit('rtc:leave', { roomCode: activeRoom });
         if (onConnect) socket.off('connect', onConnect);
@@ -231,6 +270,52 @@ export default function VideoVisit() {
       cleanupMedia();
     };
   }, [patient?.id]);
+
+  // Tiếng "tút... tút..." nhạc chờ trong lúc đợi bác sĩ bắt máy
+  useEffect(() => {
+    if (session?.roomCode && !peerConnected) {
+      startRingbackTone();
+      return () => stopRingbackTone();
+    }
+    stopRingbackTone();
+    return undefined;
+  }, [session?.roomCode, peerConnected]);
+
+  const retryMedia = async () => {
+    unlockRingbackAudio();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast('Thiết bị không hỗ trợ Camera/Mic tại địa chỉ này.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: true,
+      });
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = stream;
+      setHasCamera(stream.getVideoTracks().length > 0);
+      setMediaError('');
+      setCam(true);
+      setMic(true);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      if (pcRef.current && session?.roomCode) {
+        stream.getTracks().forEach((track) => {
+          const existing = pcRef.current.getSenders().find((s) => s.track?.kind === track.kind);
+          if (existing) existing.replaceTrack(track);
+          else pcRef.current.addTrack(track, stream);
+        });
+        const offer = await pcRef.current.createOffer();
+        await pcRef.current.setLocalDescription(offer);
+        connectRealtimeSocket()?.emit('rtc:offer', { roomCode: session.roomCode, sdp: offer });
+      }
+    } catch {
+      toast('Chưa cấp quyền Camera/Micro trên thiết bị.');
+    }
+  };
 
   // Bật / tắt mic & cam trên track thật
   useEffect(() => {
@@ -258,6 +343,7 @@ export default function VideoVisit() {
   }, [peerConnected]);
 
   const endAndLeave = async () => {
+    stopRingbackTone();
     if (session?.id) {
       await apiService.endTelehealthSession(session.id).catch(() => { });
     }
@@ -337,9 +423,9 @@ export default function VideoVisit() {
             playsInline
             muted
             poster={patient.avatarUrl || undefined}
-            style={{ display: cam ? 'block' : 'none' }}
+            style={{ display: cam && hasCamera ? 'block' : 'none' }}
           />
-          {!cam && <Avatar patient={patient} size={56} />}
+          {(!cam || !hasCamera) && <Avatar patient={patient} size={56} />}
         </div>
       </div>
 
@@ -388,18 +474,43 @@ export default function VideoVisit() {
         </div>
 
         <p className="hint" style={{ textAlign: 'center', margin: 0 }}>
-          {peerConnected
-            ? 'Âm thanh & hình ảnh WebRTC đang truyền trực tiếp giữa bạn và bác sĩ.'
-            : session?.roomCode
-              ? `Mã phòng WebRTC ${session.roomCode} đã sẵn sàng — bác sĩ sẽ tham gia ngay khi tiếp nhận.`
-              : 'Đang kết nối máy chủ khám từ xa...'}
+          {mediaError ? (
+            <>
+              <span style={{ color: 'var(--red)', fontWeight: 600 }}>{mediaError}</span>{' '}
+              <button type="button" className="link-btn" onClick={retryMedia}>Thử bật lại Camera</button>
+            </>
+          ) : peerConnected ? (
+            'Âm thanh & hình ảnh WebRTC đang truyền trực tiếp giữa bạn và bác sĩ.'
+          ) : session?.roomCode ? (
+            `Đang đổ chuông tới phòng khám (Phòng ${session.roomCode}) — bác sĩ sẽ tham gia ngay.`
+          ) : (
+            'Đang kết nối máy chủ khám từ xa...'
+          )}
         </p>
 
         <div className="video__controls">
-          <button type="button" className={`round-btn${mic ? '' : ' is-on'}`} onClick={() => setMic((m) => !m)} aria-label={mic ? 'Tắt mic' : 'Bật mic'}>
+          <button
+            type="button"
+            className={`round-btn${mic ? '' : ' is-on'}`}
+            onClick={() => {
+              unlockRingbackAudio();
+              if (!localStreamRef.current?.getAudioTracks().length) retryMedia();
+              else setMic((m) => !m);
+            }}
+            aria-label={mic ? 'Tắt mic' : 'Bật mic'}
+          >
             {mic ? <Mic size={21} /> : <MicOff size={21} />}
           </button>
-          <button type="button" className={`round-btn${cam ? '' : ' is-on'}`} onClick={() => setCam((c) => !c)} aria-label={cam ? 'Tắt camera' : 'Bật camera'}>
+          <button
+            type="button"
+            className={`round-btn${cam ? '' : ' is-on'}`}
+            onClick={() => {
+              unlockRingbackAudio();
+              if (!hasCamera || !localStreamRef.current?.getVideoTracks().length) retryMedia();
+              else setCam((c) => !c);
+            }}
+            aria-label={cam ? 'Tắt camera' : 'Bật camera'}
+          >
             {cam ? <Video size={21} /> : <VideoOff size={21} />}
           </button>
           <button type="button" className={`round-btn${sharing ? ' is-on' : ''}`} onClick={() => setSharing((s) => !s)} aria-label="Chia sẻ màn hình">
