@@ -7,7 +7,7 @@ import { usePatientData } from '../lib/usePatientData';
 import { bpStatus, pulseStatus, spo2Status } from '../lib/health';
 import { dayMonth, formatCallTimer, hhmm, parseDateKey, shortDay } from '../lib/format';
 import { apiService } from '../services/api';
-import { connectRealtimeSocket, getIceServers } from '../lib/realtime';
+import { connectRealtimeSocket, createPeerConnection, getIceServers } from '../lib/realtime';
 import { resetCallAudio, setSpeakerphone } from '../lib/speaker';
 import { pushNotice } from '../lib/notices';
 import { startRingbackTone, stopRingbackTone, unlockRingbackAudio } from '../lib/callTone';
@@ -105,6 +105,15 @@ export default function VideoVisit() {
     let onPeerLeft;
     let onEnded;
     let iceServers = null;
+    // ICE candidate đến trước khi có remote description → giữ lại, áp dụng sau (tránh rơi mất)
+    let pendingIce = [];
+    const flushIce = async (pc) => {
+      const list = pendingIce;
+      pendingIce = [];
+      for (const c of list) {
+        await pc.addIceCandidate(new RTCIceCandidate(c)).catch((err) => console.warn('[webrtc] addIceCandidate', err));
+      }
+    };
 
     const cleanupMedia = () => {
       pcRef.current?.close();
@@ -131,7 +140,7 @@ export default function VideoVisit() {
 
     const ensurePeer = (roomCode, sock) => {
       if (pcRef.current) return pcRef.current;
-      const pc = new RTCPeerConnection({ iceServers: iceServers || undefined });
+      const pc = createPeerConnection(iceServers);
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => {
           pc.addTrack(track, localStreamRef.current);
@@ -153,10 +162,8 @@ export default function VideoVisit() {
           remoteVideoRef.current.play?.().catch(() => {});
         }
         playRemoteAudio(stream);
-        if (active) {
-          setPeerConnected(true);
-          setPeerLeft(false);
-        }
+        // "Đã kết nối" chỉ bật khi ICE nối thật (onconnectionstatechange)
+        if (active) setPeerLeft(false);
       };
       const readRemoteMedia = () => {
         const sends = (kind) =>
@@ -166,6 +173,7 @@ export default function VideoVisit() {
         if (active) setRemoteMedia({ audio: sends('audio'), video: sends('video') });
       };
       pc.onconnectionstatechange = () => {
+        console.info('[webrtc] connectionState', pc.connectionState);
         if (pc.connectionState === 'connected') {
           readRemoteMedia();
           if (active) {
@@ -258,10 +266,19 @@ export default function VideoVisit() {
             const staffPeer = ack?.peers?.find((p) => p.roleName && p.roleName !== 'PATIENT');
             if (staffPeer?.displayName && active) setLiveDoctorName(staffPeer.displayName);
             if (ack?.peersInRoom > 0) {
-              const pc = ensurePeer(sess.roomCode, socket);
-              const offer = await pc.createOffer();
-              await pc.setLocalDescription(offer);
-              socket.emit('rtc:offer', { roomCode: sess.roomCode, sdp: offer });
+              try {
+                // Vào lại phòng (mất mạng / đổi hồ sơ): bỏ kết nối cũ, dựng mới cho sạch
+                if (pcRef.current && pcRef.current.signalingState !== 'stable') {
+                  pcRef.current.close();
+                  pcRef.current = null;
+                }
+                const pc = ensurePeer(sess.roomCode, socket);
+                const offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+                socket.emit('rtc:offer', { roomCode: sess.roomCode, sdp: offer });
+              } catch (err) {
+                console.error('[webrtc] Tạo offer thất bại', err);
+              }
             }
           });
         };
@@ -273,31 +290,44 @@ export default function VideoVisit() {
         };
 
         onOffer = async ({ sdp }) => {
-          const pc = ensurePeer(sess.roomCode, socket);
-          if (pc.signalingState !== 'stable') return;
-          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          socket.emit('rtc:answer', { roomCode: sess.roomCode, sdp: answer });
+          try {
+            const pc = ensurePeer(sess.roomCode, socket);
+            // Va chạm offer (cả 2 cùng gửi): app giữ offer của mình, máy bác sĩ sẽ nhường
+            if (pc.signalingState !== 'stable') return;
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            await flushIce(pc);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            socket.emit('rtc:answer', { roomCode: sess.roomCode, sdp: answer });
+          } catch (err) {
+            console.error('[webrtc] Xử lý offer thất bại', err);
+          }
         };
 
         onAnswer = async ({ sdp }) => {
-          if (pcRef.current && pcRef.current.signalingState === 'have-local-offer') {
-            await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+          try {
+            const pc = pcRef.current;
+            if (pc && pc.signalingState === 'have-local-offer') {
+              await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+              await flushIce(pc);
+            }
+          } catch (err) {
+            console.error('[webrtc] Xử lý answer thất bại', err);
           }
         };
 
         onIce = async ({ candidate }) => {
-          if (pcRef.current && candidate) {
-            try {
-              await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-            } catch {
-              /* bỏ qua candidate lỗi định dạng */
-            }
+          if (!candidate) return;
+          const pc = pcRef.current;
+          if (!pc || !pc.remoteDescription) {
+            pendingIce.push(candidate);
+            return;
           }
+          await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch((err) => console.warn('[webrtc] addIceCandidate', err));
         };
 
         onPeerLeft = () => {
+          pendingIce = [];
           if (active) {
             setPeerConnected(false);
             setPeerLeft(true);
