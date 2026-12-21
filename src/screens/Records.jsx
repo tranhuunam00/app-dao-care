@@ -97,12 +97,14 @@ function VisitSheet({ visit, dob, onClose }) {
                 {list.map((i) => {
                   const has = i.status === 'COMPLETED' && i.resultStatus === 'COMPLETED';
                   return (
-                    <div key={i.id} className="summary-row">
-                      <span style={{ color: 'var(--text)' }}>
-                        {i.service?.name || 'Dịch vụ'}
-                        {has && i.performedByName && <small style={{ display: 'block', fontSize: 12, color: 'var(--text-2)' }}>Thực hiện: {i.performedByName}</small>}
-                      </span>
-                      <b>{has ? i.resultNotes || 'Đã thực hiện' : <Tag tone="amber">Chưa có kết quả</Tag>}</b>
+                    // Kết quả dài (CĐHA, khám) xếp dọc: tên dịch vụ ở trên, nội dung giữ xuống dòng ở dưới
+                    <div key={i.id} className="result-item">
+                      <div className="result-item__head">
+                        <b>{i.service?.name || 'Dịch vụ'}</b>
+                        {!has && <Tag tone="amber">Chưa có kết quả</Tag>}
+                      </div>
+                      {has && i.performedByName && <small className="result-item__by">Thực hiện: {i.performedByName}</small>}
+                      {has && <p className="result-item__notes">{i.resultNotes || 'Đã thực hiện'}</p>}
                     </div>
                   );
                 })}

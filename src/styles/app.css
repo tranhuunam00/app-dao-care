@@ -115,7 +115,7 @@ img { display: block; max-width: 100%; }
 .topbar__title { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
 .topbar__sub { font-size: 13.5px; color: var(--text-2); margin-top: 2px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .icon-btn {
-  width: 42px; height: 42px; flex: none;
+  width: 44px; height: 44px; flex: none;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -397,6 +397,11 @@ img { display: block; max-width: 100%; }
 .summary-row:last-child { border-bottom: none; }
 .summary-row span { color: var(--text-2); }
 .summary-row b { text-align: right; }
+.result-item { padding: 10px 0; border-bottom: 1px dashed var(--border); }
+.result-item:last-child { border-bottom: none; }
+.result-item__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 14.5px; }
+.result-item__by { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); }
+.result-item__notes { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
 
 /* ================= HỒ SƠ SỨC KHỎE ================= */
 .vital-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -453,7 +458,7 @@ img { display: block; max-width: 100%; }
 
 /* ================= DỰ PHÒNG ================= */
 .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface-2); border-radius: 14px; padding: 4px; gap: 4px; }
-.segmented button { height: 40px; border-radius: 11px; font-weight: 600; font-size: 15px; color: var(--text-2); white-space: nowrap; }
+.segmented button { height: 44px; border-radius: 11px; font-weight: 600; font-size: 15px; color: var(--text-2); white-space: nowrap; }
 .segmented button.is-active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(13, 34, 58, 0.08); }
 .vax-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .vax-done { background: var(--navy); color: #fff; border-radius: 18px; padding: 14px 16px; }
