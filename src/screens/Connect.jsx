@@ -25,7 +25,7 @@ const STATUS_TAG = {
   REVIEWED: { tone: 'green', label: 'Đã khép vòng' },
 };
 /** Địa chỉ cổng đối tác (trang web D-CARE). */
-const PORTAL_BASE = import.meta.env.VITE_WEB_URL || 'https://dcare.home-care.vn';
+const PORTAL_BASE = import.meta.env.VITE_WEB_URL || 'https://home-care.vn';
 const MAX_FILE_MB = 10;
 const pad = (n) => String(n).padStart(2, '0');
 

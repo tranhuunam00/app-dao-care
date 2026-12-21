@@ -40,7 +40,8 @@ jobs:
 
       - name: Build web bundle for Capacitor
         env:
-          VITE_API_URL: ${{ secrets.VITE_API_URL || 'https://dcare.home-care.vn/api/v1' }}
+          VITE_API_URL: ${{ secrets.VITE_API_URL || 'https://home-care.vn/api/v1' }}
+          VITE_WEB_URL: ${{ secrets.VITE_WEB_URL || 'https://home-care.vn' }}
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
         run: npm run build
 
