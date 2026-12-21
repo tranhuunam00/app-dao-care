@@ -15,7 +15,6 @@ const MODES = [
 const NEEDS = ['Khám bệnh', 'Tầm soát', 'Tiêm chủng', 'Bệnh mạn tính'];
 const SYMPTOM_CHIPS = ['Sốt', 'Ho, đau họng', 'Đau đầu', 'Huyết áp cao', 'Đau bụng', 'Tái khám', 'Khám định kỳ'];
 const STEPS = ['Hình thức', 'Bác sĩ & giờ', 'Triệu chứng', 'Xác nhận'];
-const DEFAULT_SLOTS = ['08:00', '08:30', '09:00', '09:30', '10:00', '14:00', '14:30', '15:00', '15:30', '16:00'];
 const SLOT_MINUTES = 30;
 const DAYS_AHEAD = 7;
 
@@ -39,7 +38,7 @@ const haversineKm = (a, b) => {
 function buildSlots(open, close) {
   const o = toMinutes(open);
   const c = toMinutes(close);
-  if (o == null || c == null || c - o < SLOT_MINUTES) return DEFAULT_SLOTS;
+  if (o == null || c == null || c - o < SLOT_MINUTES) return [];
   const out = [];
   for (let t = Math.ceil(o / SLOT_MINUTES) * SLOT_MINUTES; t + SLOT_MINUTES <= c; t += SLOT_MINUTES) out.push(toHHMM(t));
   return out;
@@ -366,16 +365,20 @@ export default function Booking({ params = {}, guest = false, onExit }) {
           </div>
 
           <span className="section-label">Giờ trống</span>
-          <div className="slot-grid">
-            {slots.map((s) => {
-              const st = slotState(s);
-              return (
-                <button key={s} type="button" className={`slot-btn${time === s ? ' is-selected' : ''}`} disabled={st !== 'free'} onClick={() => setTime(s)} title={st === 'full' ? 'Đã kín' : st === 'past' ? 'Đã qua' : undefined}>
-                  {s}
-                </button>
-              );
-            })}
-          </div>
+          {slots.length === 0 ? (
+            <div className="empty">Chi nhánh chưa cập nhật khung giờ làm việc. Vui lòng chọn chi nhánh khác.</div>
+          ) : (
+            <div className="slot-grid">
+              {slots.map((s) => {
+                const st = slotState(s);
+                return (
+                  <button key={s} type="button" className={`slot-btn${time === s ? ' is-selected' : ''}`} disabled={st !== 'free'} onClick={() => setTime(s)} title={st === 'full' ? 'Đã kín' : st === 'past' ? 'Đã qua' : undefined}>
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <input ref={imgRef} type="file" accept="image/*" multiple hidden onChange={pickSymptomImages} />
           <button type="button" className="dashed-btn" disabled={uploadingImg} onClick={() => imgRef.current?.click()}>

@@ -84,6 +84,8 @@ const SERVER_VACCINE_ALIAS = {
   TD: () => 'td',
   PCV: () => 'pneumo',
   ZOSTER: () => 'zoster',
+  HPV: () => 'hpv',
+  COVID: () => 'covid',
 };
 export const vaccineKey = (v) => SERVER_VACCINE_ALIAS[String(v.vaccineCode).toUpperCase()]?.(v.doseNo) || v.vaccineCode;
 

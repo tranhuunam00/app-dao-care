@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, Bookmark, BookOpen, Search } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Sheet, Tag, TopBar } from '../components/ui';
-import { ARTICLES, LIBRARY_TOPICS, LIBRARY_TYPES } from '../data/library';
+import { LIBRARY_TOPICS, LIBRARY_TYPES } from '../data/library';
 import { TOOLS } from '../data/screeningTools';
 import { readLocal, writeLocal } from '../lib/localStore';
 import { apiService } from '../services/api';
@@ -53,29 +53,36 @@ function ArticleBody({ article }) {
 
 export default function Library({ params = {} }) {
   const { go } = useApp();
-  const [items, setItems] = useState(ARTICLES);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [type, setType] = useState('article');
   const [topic, setTopic] = useState('Tất cả');
   const [q, setQ] = useState('');
   const [marks, setMarks] = useState(() => readLocal(BOOKMARK_KEY, []));
-  const [open, setOpen] = useState(() => ARTICLES.find((a) => a.id === params.article) || null);
+  const [open, setOpen] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError('');
     apiService
       .getWebsiteContents()
       .then((list) => {
-        if (cancelled || !Array.isArray(list)) return;
-        const mapped = list.filter((c) => KIND_TO_TYPE[c.kind]).map(fromCms);
-        if (mapped.length) {
-          setItems(mapped);
-          if (params.article) {
-            const match = mapped.find((a) => a.id === params.article);
-            if (match) setOpen(match);
-          }
+        if (cancelled) return;
+        const mapped = Array.isArray(list) ? list.filter((c) => KIND_TO_TYPE[c.kind]).map(fromCms) : [];
+        setItems(mapped);
+        if (params.article) {
+          const match = mapped.find((a) => a.id === params.article);
+          if (match) setOpen(match);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) setLoadError(err?.message || 'Không tải được nội dung thư viện.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -185,7 +192,9 @@ export default function Library({ params = {} }) {
               <Mark id={a.id} />
             </button>
           ))}
-          {!list.length && <div className="empty">Không có nội dung phù hợp.</div>}
+          {loading && <div className="empty">Đang tải thư viện sức khỏe...</div>}
+          {!loading && loadError && <div className="alert alert--error">{loadError}</div>}
+          {!loading && !loadError && !list.length && <div className="empty">Không có nội dung phù hợp.</div>}
         </>
       )}
 

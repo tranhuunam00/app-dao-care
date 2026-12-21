@@ -23,6 +23,8 @@ export const VACCINES = [
   { id: 'dpt-b', name: 'Bạch hầu – Ho gà – Uốn ván', dose: 'mũi nhắc', ageMonths: 18, child: true },
   { id: 'je-3', name: 'Viêm não Nhật Bản', dose: 'mũi 3', ageMonths: 24, child: true },
   { id: 'flu', name: 'Cúm mùa', dose: 'hằng năm', repeatYears: 1, minAgeMonths: 6 },
+  { id: 'hpv', name: 'HPV (phòng ung thư cổ tử cung)', dose: '2–3 mũi', minAge: 9, maxAge: 45 },
+  { id: 'covid', name: 'COVID-19', dose: 'nhắc định kỳ', repeatYears: 1, minAge: 6 },
   { id: 'td', name: 'Uốn ván – Bạch hầu (Td)', dose: 'nhắc 10 năm/lần', repeatYears: 10, minAge: 18 },
   { id: 'zoster', name: 'Zona thần kinh', dose: '2 mũi', minAge: 50 },
   { id: 'pneumo', name: 'Phế cầu', dose: 'người cao tuổi', minAge: 65 },

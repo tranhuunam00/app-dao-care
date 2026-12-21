@@ -3,7 +3,6 @@ import { ArrowRight, BookOpen } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
 import { SCREENINGS, VACCINES } from '../data/prevention';
-import { ARTICLES } from '../data/library';
 import { TOOLS, LEVEL_TAG } from '../data/screeningTools';
 import { declaredFromServer, screeningResultsFromServer } from '../lib/care';
 import { apiService } from '../services/api';
@@ -29,7 +28,7 @@ function vaccinePlan(patient, declared) {
   return VACCINES.filter((v) => {
     if (v.child) return age < 6;
     if (v.minAgeMonths != null) return ageMonths >= v.minAgeMonths;
-    return age >= (v.minAge ?? 0);
+    return age >= (v.minAge ?? 0) && (v.maxAge == null || age <= v.maxAge);
   })
     .map((v) => {
       const dates = (declared[v.id] || []).slice().sort();
@@ -59,7 +58,8 @@ export default function Prevention() {
   const [declared, setDeclared] = useState({});
   const [results, setResults] = useState({});
   const [saving, setSaving] = useState(false);
-  const [community, setCommunity] = useState(ARTICLES);
+  const [community, setCommunity] = useState([]);
+  const [communityLoading, setCommunityLoading] = useState(true);
 
   // Sổ tiêm & kết quả sàng lọc lưu trên máy chủ: bác sĩ gia đình cùng xem được
   const load = useCallback(async () => {
@@ -74,21 +74,31 @@ export default function Prevention() {
     Promise.resolve().then(load);
   }, [load]);
   useEffect(() => {
+    let cancelled = false;
     apiService
       .getWebsiteContents({ kind: 'ARTICLE' })
       .then((list) => {
-        if (Array.isArray(list) && list.length) {
-          setCommunity(
-            list.map((c) => ({
-              id: c.slug || c.id,
-              topic: c.filterTopic || c.topic || 'Sức khỏe',
-              minutes: c.readingMinutes || 5,
-              title: c.title,
-            })),
-          );
-        }
+        if (cancelled) return;
+        setCommunity(
+          Array.isArray(list)
+            ? list.map((c) => ({
+                id: c.slug || c.id,
+                topic: c.filterTopic || c.topic || 'Sức khỏe',
+                minutes: c.readingMinutes || 5,
+                title: c.title,
+              }))
+            : [],
+        );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setCommunity([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCommunityLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   const [declaring, setDeclaring] = useState(false);
   const [form, setForm] = useState({ id: '', date: toDateKey() });
@@ -248,6 +258,8 @@ export default function Prevention() {
 
       {tab === 'community' && (
         <>
+          {communityLoading && <div className="empty">Đang tải bài viết sức khỏe...</div>}
+          {!communityLoading && community.length === 0 && <div className="empty">Chưa có bài viết sức khỏe cộng đồng.</div>}
           {community.map((a) => (
             <button key={a.id} type="button" className="article-row" onClick={() => go('library', { article: a.id })}>
               <span className="article-row__thumb">
@@ -284,7 +296,7 @@ export default function Prevention() {
               <span className="field__label">Ngày tiêm</span>
               <input className="input" type="date" max={toDateKey()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </label>
-            <p className="hint">Lưu trên điện thoại này. Mang sổ tiêm chủng khi đi khám để bác sĩ cập nhật vào hồ sơ.</p>
+            <p className="hint">Mũi tiêm sẽ được lưu vào sổ tiêm chủng trên hệ thống D-CARE để bác sĩ gia đình cùng theo dõi.</p>
             <button type="submit" className="btn btn--primary btn--block" disabled={saving}>
               Lưu mũi tiêm
             </button>
