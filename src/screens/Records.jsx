@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, FileText, Pill } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { ChevronRight, FileDown, FileText, Pill } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { apiService } from '../services/api';
 import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
@@ -19,6 +20,34 @@ const FILTERS = [
   ['meds', 'Đơn thuốc'],
   ['vitals', 'Chỉ số'],
 ];
+
+// Mở phiếu kết quả PDF: xin link tạm ngay lúc bấm (link hết hạn sau 5 phút, không lưu lại).
+// Web: mở sẵn tab trống trong lúc bấm để trình duyệt không chặn popup; app: mở bằng trình duyệt hệ thống.
+function ReportPdfButton({ visitId, itemId }) {
+  const [state, setState] = useState('idle');
+  const open = async () => {
+    const native = Capacitor.isNativePlatform();
+    const tab = native ? null : window.open('', '_blank');
+    setState('loading');
+    try {
+      const link = await apiService.getReportPdfLink(visitId, itemId);
+      if (tab) tab.location.href = link.url;
+      else window.open(link.url, '_blank');
+      setState('idle');
+    } catch {
+      tab?.close();
+      setState('error');
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn--outline btn--block result-item__pdf" disabled={state === 'loading'} onClick={open}>
+        <FileDown size={18} /> {state === 'loading' ? 'Đang mở phiếu...' : 'Xem phiếu kết quả'}
+      </button>
+      {state === 'error' && <small className="result-item__error">Chưa mở được phiếu, vui lòng thử lại.</small>}
+    </>
+  );
+}
 
 function VisitSheet({ visit, dob, onClose }) {
   const [order, setOrder] = useState(undefined);
@@ -105,6 +134,7 @@ function VisitSheet({ visit, dob, onClose }) {
                       </div>
                       {has && i.performedByName && <small className="result-item__by">Thực hiện: {i.performedByName}</small>}
                       {has && <p className="result-item__notes">{i.resultNotes || 'Đã thực hiện'}</p>}
+                      {has && i.hasReportPdf && <ReportPdfButton visitId={visit.id} itemId={i.id} />}
                     </div>
                   );
                 })}

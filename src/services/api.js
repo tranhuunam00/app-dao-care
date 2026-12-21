@@ -382,6 +382,11 @@ export const apiService = {
     return promise;
   },
 
+  // Link tạm (5 phút) xem phiếu kết quả PDF của 1 dịch vụ; máy chủ kiểm lượt khám thuộc bệnh nhân.
+  // Không lưu/cache link: mỗi lần mở xin link mới.
+  getReportPdfLink: (visitId, itemId) =>
+    apiFetch(`/visits/${encodeURIComponent(visitId)}/services/${encodeURIComponent(itemId)}/report-pdf`),
+
   // Dịch vụ & kết quả của một lượt khám. Dùng API dành cho bệnh nhân (/visits/:id/services, kiểm tra quyền sở hữu);
   // /orders/by-visit là API nội bộ của nhân viên → tài khoản bệnh nhân bị 403 và kết quả CLS không hiện.
   getVisitOrder: async (visitId) => {

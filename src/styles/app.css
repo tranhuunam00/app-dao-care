@@ -402,6 +402,8 @@ img { display: block; max-width: 100%; }
 .result-item__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 14.5px; }
 .result-item__by { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); }
 .result-item__notes { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+.result-item__pdf { margin-top: 8px; min-height: 44px; gap: 8px; }
+.result-item__error { display: block; margin-top: 4px; font-size: 12.5px; color: var(--red); }
 
 /* ================= HỒ SƠ SỨC KHỎE ================= */
 .vital-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
