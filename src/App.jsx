@@ -207,6 +207,19 @@ export default function App() {
         r.toast(`${n.title}: ${n.body || ''}`.slice(0, 100));
         return;
       }
+      // Theo dõi sau khám: nhắc uống thuốc đúng buổi, mời đánh giá lượt khám
+      if (n?.type === 'MED_REMINDER' || n?.type === 'VISIT_SURVEY') {
+        pushNotice({
+          id: n.type === 'MED_REMINDER' ? `med-${n.patientId}-${n.doseDate}-${n.slot}` : `survey-${n.visitId}`,
+          kind: n.type === 'MED_REMINDER' ? 'MED' : 'SURVEY',
+          title: n.title,
+          body: n.body,
+          patientId: n.patientId,
+          visitId: n.visitId,
+        });
+        r.toast(`${n.title}`.slice(0, 100));
+        return;
+      }
       if (n?.type !== 'CARE_CHAT') return;
       pushNotice({
         kind: 'CHAT',

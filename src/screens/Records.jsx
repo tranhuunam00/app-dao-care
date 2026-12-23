@@ -5,6 +5,7 @@ import { useApp } from '../AppContext';
 import { apiService } from '../services/api';
 import { MemberSwitch, Sheet, Tag, TopBar } from '../components/ui';
 import { usePatientData } from '../lib/usePatientData';
+import VisitRating from '../components/VisitRating';
 import { fullDate } from '../lib/format';
 import { vitalRanges } from '../utils/vitals';
 
@@ -85,7 +86,7 @@ function ResultFiles({ visitId, itemId, files }) {
   );
 }
 
-function VisitSheet({ visit, dob, onClose }) {
+function VisitSheet({ visit, dob, patientId, onClose }) {
   const [order, setOrder] = useState(undefined);
   useEffect(() => {
     let cancelled = false;
@@ -204,6 +205,8 @@ function VisitSheet({ visit, dob, onClose }) {
           <div className="empty">Không kê đơn thuốc.</div>
         )}
       </section>
+
+      {visit.status === 'COMPLETED' && <VisitRating patientId={patientId} visitId={visit.id} />}
     </Sheet>
   );
 }
@@ -251,7 +254,7 @@ export default function Records({ params = {} }) {
       ) : (
         <div className="empty">Chưa có lượt khám nào.</div>
       )}
-      {selected && <VisitSheet visit={selected} dob={patient.dob} onClose={() => setSelectedId(null)} />}
+      {selected && <VisitSheet visit={selected} dob={patient.dob} patientId={patient.id} onClose={() => setSelectedId(null)} />}
     </div>
   );
 }

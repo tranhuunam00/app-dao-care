@@ -501,6 +501,8 @@ export const apiService = {
   },
   getPatientActivity: async (patientId) => apiFetch(`/realtime/patients/${patientId}/activity`),
   getIceServers: async () => apiFetch('/realtime/ice-servers'),
+  getVisitRating: async (patientId, visitId) =>
+    apiFetch(`/realtime/ratings/visit/${visitId}?patientId=${encodeURIComponent(patientId)}`),
   rateConsultation: async (body) =>
     apiFetch('/realtime/ratings', { method: 'POST', body: JSON.stringify(body) }),
   registerPushToken: async (platform, token) =>
