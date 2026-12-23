@@ -128,7 +128,7 @@ export default function HomeVisit({ params = {} }) {
                     {v.sessionNo ? ` · buổi ${v.sessionNo}` : ''}
                   </small>
                   {OPEN.includes(v.status) && (
-                    <button type="button" className="link-btn" onClick={() => cancel(v)}>Hủy yêu cầu</button>
+                    <button type="button" className="link-btn" style={{ display: 'block', marginTop: 4 }} onClick={() => cancel(v)}>Hủy yêu cầu</button>
                   )}
                 </span>
                 <Tag tone={tone}>{label}</Tag>
