@@ -56,7 +56,7 @@ export default function VideoVisit() {
   const localStreamRef = useRef(null);
   const pcRef = useRef(null);
 
-  const remote = upcoming && /\[Từ xa\]/.test(upcoming.notes || '') ? upcoming : null;
+  const remote = upcoming && (upcoming.visitMode === 'REMOTE' || /\[Từ xa\]/.test(upcoming.notes || '')) ? upcoming : null;
   const latestVisit = visits.find((v) => v.bloodPressure || v.pulse || v.spo2) || visits[0];
   const latestBpVisit = visits.find((v) => v.bloodPressure);
   const doctorName = liveDoctorName || remote?.doctor?.fullName || careTeam.doctor?.fullName || 'Bác sĩ gia đình';

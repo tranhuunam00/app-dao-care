@@ -7,10 +7,10 @@ import { loadBranches, usePatientData } from '../lib/usePatientData';
 import { isPlaceholderPhone, parseDateKey, shortDay, toDateKey, vnd, WEEKDAY_SHORT } from '../lib/format';
 
 const MODES = [
-  { key: 'clinic', title: 'Phòng khám', sub: 'D-CARE gần nhất', long: 'Tại phòng khám' },
-  { key: 'home', title: 'Tại nhà', sub: 'Khám / lấy mẫu', long: 'Tại nhà' },
-  { key: 'rehab', title: 'Phục hồi', sub: 'Nhà / phòng khám', long: 'Phục hồi chức năng' },
-  { key: 'remote', title: 'Từ xa', sub: 'Chat · gọi · video', long: 'Từ xa' },
+  { key: 'clinic', code: 'CLINIC', title: 'Phòng khám', sub: 'D-CARE gần nhất', long: 'Tại phòng khám' },
+  { key: 'home', code: 'HOME', title: 'Tại nhà', sub: 'Khám / lấy mẫu', long: 'Tại nhà' },
+  { key: 'rehab', code: 'REHAB', title: 'Phục hồi', sub: 'Nhà / phòng khám', long: 'Phục hồi chức năng' },
+  { key: 'remote', code: 'REMOTE', title: 'Từ xa', sub: 'Chat · gọi · video', long: 'Từ xa' },
 ];
 const NEEDS = ['Khám bệnh', 'Tầm soát', 'Tiêm chủng', 'Bệnh mạn tính'];
 const SYMPTOM_CHIPS = ['Sốt', 'Ho, đau họng', 'Đau đầu', 'Huyết áp cao', 'Đau bụng', 'Tái khám', 'Khám định kỳ'];
@@ -206,8 +206,8 @@ export default function Booking({ params = {}, guest = false, onExit }) {
       const [d, mo, y] = guestDob.split('/');
       patientDob = `${y}-${mo}-${d}`;
     }
-    // Backend chưa có trường hình thức/nhu cầu: ghi vào ghi chú để lễ tân, điều phối thấy
-    const notes = `[${modeInfo.long}] [${need}] ${symptoms.trim()}`;
+    // Hình thức khám có trường riêng (visitMode); nhu cầu vẫn ghi vào ghi chú cho lễ tân
+    const notes = `[${need}] ${symptoms.trim()}`;
     const dto = {
       patientId: guest ? undefined : patient.id,
       branchId,
@@ -218,6 +218,7 @@ export default function Booking({ params = {}, guest = false, onExit }) {
       startTime: time,
       endTime: end,
       notes,
+      visitMode: modeInfo.code,
       symptomImages: symptomImages.length ? symptomImages : undefined,
       phone: phone.replace(/\D/g, ''),
       patientFullName: guest ? guestName.trim() : undefined,

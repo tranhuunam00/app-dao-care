@@ -111,7 +111,7 @@ export default function Home() {
   const unreadNotices = myNotices.filter((n) => !n.read).length;
 
   const tool = suggestTool(patient, bpState);
-  const isRemote = upcoming && /\[Từ xa\]/.test(upcoming.notes || '');
+  const isRemote = upcoming && (upcoming.visitMode === 'REMOTE' || /\[Từ xa\]/.test(upcoming.notes || ''));
   const apptDate = upcoming ? parseDateKey(upcoming.appointmentDate) : null;
   const hotline = careTeam.branch?.hotline;
 
