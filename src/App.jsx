@@ -14,6 +14,7 @@ import VideoVisit from './screens/VideoVisit';
 import Library from './screens/Library';
 import Screening from './screens/Screening';
 import Notifications from './screens/Notifications';
+import HomeVisit from './screens/HomeVisit';
 import { apiService } from './services/api';
 import { findOwner, householdWasConfirmed, readRelations, syncHousehold } from './lib/household';
 import { readLocal, writeLocal } from './lib/localStore';
@@ -29,7 +30,7 @@ const THEME_KEY = 'theme';
 const HOUSEHOLD_DONE_KEY = 'household-confirmed';
 
 const TABS = { home: Home, booking: Booking, health: Health, connect: Connect, prevention: Prevention };
-const SUB_SCREENS = { household: Household, records: Records, profile: Profile, video: VideoVisit, library: Library, screening: Screening, notifications: Notifications };
+const SUB_SCREENS = { household: Household, records: Records, profile: Profile, video: VideoVisit, library: Library, screening: Screening, notifications: Notifications, homeVisit: HomeVisit };
 
 function readSelected() {
   try {
@@ -208,6 +209,11 @@ export default function App() {
         return;
       }
       // Theo dõi sau khám: nhắc uống thuốc đúng buổi, mời đánh giá lượt khám
+      if (n?.type === 'HOME_VISIT') {
+        pushNotice({ kind: 'HOME_VISIT', title: n.title, body: n.body, patientId: n.patientId });
+        r.toast(`${n.title}`.slice(0, 100));
+        return;
+      }
       if (n?.type === 'MED_REMINDER' || n?.type === 'VISIT_SURVEY') {
         pushNotice({
           id: n.type === 'MED_REMINDER' ? `med-${n.patientId}-${n.doseDate}-${n.slot}` : `survey-${n.visitId}`,

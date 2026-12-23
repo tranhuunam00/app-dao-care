@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Bell, BookOpen, CalendarDays, CalendarX, FileText, MessageSquare, Phone, PhoneMissed, Pill, Plus, Star, Syringe, Video, Activity } from 'lucide-react';
+import { ArrowRight, Bell, BookOpen, CalendarDays, CalendarX, FileText, MessageSquare, Phone, PhoneMissed, House, Pill, Plus, Star, Syringe, Video, Activity } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { Avatar, Sheet, Tag, ThemeToggle } from '../components/ui';
 import AppointmentSheet from '../components/AppointmentSheet';
@@ -137,6 +137,7 @@ export default function Home() {
     // Nút "Đã uống" nằm ngay trên Trang chủ → chỉ cần đóng chuông
     if (n.kind === 'MED') return () => setShowBell(false);
     if (n.kind === 'SURVEY') return () => go('records', { visitId: n.visitId });
+    if (n.kind === 'HOME_VISIT') return () => go('homeVisit');
     if (n.kind === 'APPOINTMENT' || n.kind === 'APPOINTMENT_CANCELLED') return () => go('booking');
     return null;
   };
@@ -364,6 +365,7 @@ export default function Home() {
                   : n.kind === 'RESULT' ? FileText
                   : n.kind === 'MED' ? Pill
                   : n.kind === 'SURVEY' ? Star
+                  : n.kind === 'HOME_VISIT' ? House
                     : n.kind === 'APPOINTMENT_CANCELLED' ? CalendarX
                       : n.kind?.startsWith('APPOINTMENT') ? CalendarDays
                         : Video;

@@ -308,6 +308,15 @@ export default function Booking({ params = {}, guest = false, onExit }) {
         </div>
       )}
 
+      {step <= 1 && mode === 'home' && (
+        <button type="button" className="list-row" onClick={() => go('homeVisit')}>
+          <span style={{ flex: 1 }}>
+            <b>Lấy máu, siêu âm, thay băng, chăm sóc vết thương, PHCN tại nhà?</b>
+            <small className="hint" style={{ display: 'block' }}>Gửi yêu cầu dịch vụ tại nhà – có sàng lọc cấp cứu và đội chăm sóc đến tận nơi.</small>
+          </span>
+        </button>
+      )}
+
       {step === 0 && (
         <>
           <span className="section-label">Nhu cầu</span>
