@@ -384,6 +384,12 @@ export const apiService = {
 
   // Link tạm (5 phút) xem phiếu kết quả PDF của 1 dịch vụ; máy chủ kiểm lượt khám thuộc bệnh nhân.
   // Không lưu/cache link: mỗi lần mở xin link mới.
+  /** Link tạm tới tệp kết quả (PDF/ảnh) nhân viên đính kèm vào dịch vụ */
+  getResultFileLink: (visitId, itemId, fileId) =>
+    apiFetch(
+      `/visits/${encodeURIComponent(visitId)}/services/${encodeURIComponent(itemId)}/files/${encodeURIComponent(fileId)}`,
+    ),
+
   getReportPdfLink: (visitId, itemId) =>
     apiFetch(`/visits/${encodeURIComponent(visitId)}/services/${encodeURIComponent(itemId)}/report-pdf`),
 

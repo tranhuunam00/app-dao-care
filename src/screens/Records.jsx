@@ -23,19 +23,28 @@ const FILTERS = [
 
 // Mở phiếu kết quả PDF: xin link tạm ngay lúc bấm (link hết hạn sau 5 phút, không lưu lại).
 // Web: mở sẵn tab trống trong lúc bấm để trình duyệt không chặn popup; app: mở bằng trình duyệt hệ thống.
+/** Mở link tạm ở tab mới (web) hoặc trình duyệt hệ thống (app). Tab mở trước để không bị chặn popup. */
+async function openSignedLink(getLink) {
+  const native = Capacitor.isNativePlatform();
+  const tab = native ? null : window.open('', '_blank');
+  try {
+    const link = await getLink();
+    if (tab) tab.location.href = link.url;
+    else window.open(link.url, '_blank');
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
+}
+
 function ReportPdfButton({ visitId, itemId }) {
   const [state, setState] = useState('idle');
   const open = async () => {
-    const native = Capacitor.isNativePlatform();
-    const tab = native ? null : window.open('', '_blank');
     setState('loading');
     try {
-      const link = await apiService.getReportPdfLink(visitId, itemId);
-      if (tab) tab.location.href = link.url;
-      else window.open(link.url, '_blank');
+      await openSignedLink(() => apiService.getReportPdfLink(visitId, itemId));
       setState('idle');
     } catch {
-      tab?.close();
       setState('error');
     }
   };
@@ -46,6 +55,33 @@ function ReportPdfButton({ visitId, itemId }) {
       </button>
       {state === 'error' && <small className="result-item__error">Chưa mở được phiếu, vui lòng thử lại.</small>}
     </>
+  );
+}
+
+/** Tệp kết quả (PDF/ảnh) phòng khám đính kèm vào dịch vụ */
+function ResultFiles({ visitId, itemId, files }) {
+  const [busy, setBusy] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const open = async (f) => {
+    setBusy(f.id);
+    setFailed(false);
+    try {
+      await openSignedLink(() => apiService.getResultFileLink(visitId, itemId, f.id));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="result-item__files">
+      {files.map((f) => (
+        <button key={f.id} type="button" className="btn btn--outline btn--block result-item__pdf" disabled={busy === f.id} onClick={() => open(f)}>
+          <FileDown size={18} /> {busy === f.id ? 'Đang mở...' : f.fileName}
+        </button>
+      ))}
+      {failed && <small className="result-item__error">Chưa mở được tệp, vui lòng thử lại.</small>}
+    </div>
   );
 }
 
@@ -135,6 +171,7 @@ function VisitSheet({ visit, dob, onClose }) {
                       {has && i.performedByName && <small className="result-item__by">Thực hiện: {i.performedByName}</small>}
                       {has && <p className="result-item__notes">{i.resultNotes || 'Đã thực hiện'}</p>}
                       {has && i.hasReportPdf && <ReportPdfButton visitId={visit.id} itemId={i.id} />}
+                      {has && i.resultFiles?.length > 0 && <ResultFiles visitId={visit.id} itemId={i.id} files={i.resultFiles} />}
                     </div>
                   );
                 })}
