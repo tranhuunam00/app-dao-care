@@ -125,7 +125,11 @@ img { display: block; max-width: 100%; }
 }
 .icon-btn__dot { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: #e5483b; border: 2px solid var(--surface); }
 .member-switch { display: inline-flex; align-items: center; gap: 3px; font-weight: 500; color: var(--text-2); text-transform: uppercase; font-size: 13px; }
-.member-switch b { font-weight: 600; }
+.member-switch b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-line { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.member-line .member-switch { min-width: 0; flex: 0 1 auto; }
+.member-line .member-switch svg { flex-shrink: 0; }
+.member-line__caption { white-space: nowrap; flex-shrink: 0; }
 
 /* ---------------- Thẻ, nhãn ---------------- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }

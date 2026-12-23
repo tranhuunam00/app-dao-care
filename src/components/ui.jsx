@@ -28,14 +28,15 @@ export function MemberSwitch({ prefix, suffix, relationOnly = false }) {
   if (!patient) return null;
   const caption = suffix ?? (relationOnly ? chipLabel(patient, owner, relations) : memberCaption(patient, owner, relations, ageLabel(patient.dob)));
   return (
-    <>
-      <button type="button" className="member-switch" onClick={openMemberPicker}>
+    // Một dòng: tên dài thì cắt "…", phần "· Chủ hộ, 36 tuổi" luôn giữ nguyên trên cùng dòng
+    <span className="member-line">
+      <button type="button" className="member-switch" onClick={openMemberPicker} title={patient.fullName}>
         {prefix && <span style={{ textTransform: 'none' }}>{prefix}</span>}
         <b>{patient.fullName}</b>
         <ChevronDown size={14} />
       </button>
-      {caption && <span>· {caption}</span>}
-    </>
+      {caption && <span className="member-line__caption">· {caption}</span>}
+    </span>
   );
 }
 
