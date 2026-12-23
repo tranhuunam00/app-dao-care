@@ -483,6 +483,11 @@ export const apiService = {
     apiFetch(`/realtime/conversations/${id}/messages`, { method: 'POST', body: JSON.stringify(body) }),
   markConversationRead: async (id) =>
     apiFetch(`/realtime/conversations/${id}/read`, { method: 'POST' }),
+  getTelehealthTerms: async () => apiFetch('/realtime/telehealth/terms'),
+  getTelehealthConsentStatus: async (patientId) =>
+    apiFetch(`/realtime/telehealth/consents/status?patientId=${encodeURIComponent(patientId)}`),
+  createTelehealthConsent: async (body) =>
+    apiFetch('/realtime/telehealth/consents', { method: 'POST', body: JSON.stringify(body) }),
   getOrOpenTelehealthSession: async (patientId) =>
     apiFetch(`/realtime/telehealth/patient/${patientId}`),
   endTelehealthSession: async (id, body = {}) =>

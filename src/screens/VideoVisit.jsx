@@ -11,6 +11,7 @@ import { connectRealtimeSocket, createPeerConnection, getIceServers } from '../l
 import { resetCallAudio, setSpeakerphone } from '../lib/speaker';
 import { pushNotice } from '../lib/notices';
 import { startRingbackTone, stopRingbackTone, unlockRingbackAudio } from '../lib/callTone';
+import TelehealthConsentGate from '../components/TelehealthConsentGate';
 
 const RATING_TAGS = ['Bác sĩ tận tâm', 'Âm thanh/hình nét', 'Giải thích dễ hiểu', 'Đúng giờ hẹn'];
 
@@ -20,7 +21,16 @@ const RATING_TAGS = ['Bác sĩ tận tâm', 'Âm thanh/hình nét', 'Giải thí
  * - Khung chính hiển thị video trực tiếp của bác sĩ khi peer kết nối (fallback ảnh tĩnh phòng chờ)
  * - Panel "ĐANG CHIA SẺ MÀN HÌNH": kết quả XN mới nhất / chỉ số khám gần nhất + HA + Ảnh triệu chứng
  */
+/** Phải đồng ý khám từ xa (mục 3.2) rồi mới mở phòng gọi */
 export default function VideoVisit() {
+  return (
+    <TelehealthConsentGate>
+      <VideoCall />
+    </TelehealthConsentGate>
+  );
+}
+
+function VideoCall() {
   const { patient, back, toast } = useApp();
   const { visits, appointments, upcoming, careTeam } = usePatientData(patient);
   const [mic, setMic] = useState(true);
